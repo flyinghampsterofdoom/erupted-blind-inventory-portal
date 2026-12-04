@@ -443,3 +443,35 @@ async def save_classification_action(request:Request,principal:Principal=Depends
         except (ValueError,TypeError) as exc:
             db.rollback();raise HTTPException(status_code=400,detail=str(exc)) from exc
     return await run_db_work(perform,db)
+
+
+@router.get('/payments/juice-snapshot')
+def juice_snapshot_preview(request:Request,principal:Principal=Depends(owner),db:Session=Depends(get_db)):
+    from app.services import purchasing_payments_service as payments
+    from app.services import juice_head_runout_service as snapshot
+    try:
+        payments.access(db,principal.id)
+        result=snapshot.status(db)
+        if request.query_params.get('cutoff'):
+            result['preview']=snapshot.preview(db,cutoff=request.query_params['cutoff'])
+        return result
+    except PermissionError as exc:raise HTTPException(403,str(exc)) from exc
+    except (ValueError,RuntimeError) as exc:return failure(db,exc)
+
+
+@router.post('/payments/juice-snapshot/accept')
+async def accept_juice_snapshot(request:Request,principal:Principal=Depends(owner),db:Session=Depends(get_db),_:None=Depends(verify_csrf)):
+    from app.services import purchasing_payments_service as payments
+    from app.services import juice_head_runout_service as snapshot
+    try:
+        payments.access(db,principal.id)
+        payload=await request.json()
+        if type(payload.get('version')) is not int or payload['version']<0:
+            raise ValueError('Supply the current snapshot version')
+        result=snapshot.accept(db,actor_id=principal.id,**payload)
+        db.commit()
+        return dict(saved=True,version=result['version'],state=result['state'],last_cutoff=result['last_cutoff'])
+    except PermissionError as exc:
+        db.rollback();raise HTTPException(403,str(exc)) from exc
+    except (ValueError,TypeError,KeyError) as exc:
+        db.rollback();return JSONResponse({'detail':str(exc)},status_code=409)

@@ -1,0 +1,154 @@
+{
+  "status": "SUPERSEDED_BY_RELEASE_QUALIFICATION",
+  "timestamp": "2026-12-04T16:59:37.626770+00:00",
+  "scope": "Historical 161-check result before the focused reserved-row protection migration; retained as prior evidence",
+  "directive_sha256": "0a29c0df9e2d7433d2f1179831567364bb60ec46e2794a51142b1b6032cc644d",
+  "base_revision": "7ef0c8cd0fa17094194b22110596a4da2fb61a95",
+  "registered_session": "AVA-ERUPTED-JUICE-RUNOUT-20261203",
+  "qualified_checkout": "/Volumes/AvaOne-Development-Retained/sessions/AVA-ERUPTED-JUICE-RUNOUT-20261203/persistent/current-source",
+  "passed": 161,
+  "test_groups": [
+    {
+      "name": "New snapshot and baseline",
+      "files": [
+        "tests/test_juice_head_runout.py",
+        "tests/test_juice_head_baseline.py"
+      ],
+      "passed": 31,
+      "status": "PASS",
+      "supervision": {
+        "supervised": true,
+        "exitCode": 0,
+        "peakAggregateRSSBytes": 421593088,
+        "heapMiB": 512,
+        "nurseryMiB": 16,
+        "maximumFileConcurrency": 2,
+        "detachedDescendantsIncluded": true
+      },
+      "result_file": "test-results/1-new-snapshot-and-baseline.txt"
+    },
+    {
+      "name": "Existing Monday and classification",
+      "files": [
+        "tests/test_purchasing_monday_payments.py",
+        "tests/test_purchasing_sales_classification.py"
+      ],
+      "passed": 71,
+      "status": "PASS",
+      "supervision": {
+        "supervised": true,
+        "exitCode": 0,
+        "peakAggregateRSSBytes": 451428352,
+        "heapMiB": 512,
+        "nurseryMiB": 16,
+        "maximumFileConcurrency": 2,
+        "detachedDescendantsIncluded": true
+      },
+      "result_file": "test-results/2-existing-monday-and-classification.txt"
+    },
+    {
+      "name": "Existing owner payments and historical order accounting",
+      "files": [
+        "tests/test_purchasing_owner_payments.py",
+        "tests/test_v2_order_payments_internal_orders.py"
+      ],
+      "passed": 41,
+      "status": "PASS",
+      "supervision": {
+        "supervised": true,
+        "exitCode": 0,
+        "peakAggregateRSSBytes": 390971392,
+        "heapMiB": 512,
+        "nurseryMiB": 16,
+        "maximumFileConcurrency": 2,
+        "detachedDescendantsIncluded": true
+      },
+      "result_file": "test-results/3-existing-owner-payments-and-historical-order-accounting.txt"
+    },
+    {
+      "name": "Existing V4 production authorization and receiving",
+      "files": [
+        "tests/test_purchasing_v4_production_submission.py",
+        "tests/test_purchasing_v4_receiving_http.py"
+      ],
+      "passed": 15,
+      "status": "PASS",
+      "supervision": {
+        "supervised": true,
+        "exitCode": 0,
+        "peakAggregateRSSBytes": 747356160,
+        "heapMiB": 512,
+        "nurseryMiB": 16,
+        "maximumFileConcurrency": 2,
+        "detachedDescendantsIncluded": true
+      },
+      "result_file": "test-results/4-existing-v4-production-authorization-and-receiving.txt"
+    },
+    {
+      "name": "Snapshot setup and Monday DOM",
+      "files": [
+        "tests/test_juice_head_ui.cjs"
+      ],
+      "passed": 3,
+      "status": "PASS",
+      "supervision": {
+        "supervised": true,
+        "exitCode": 0,
+        "peakAggregateRSSBytes": 76726272,
+        "heapMiB": 512,
+        "nurseryMiB": 16,
+        "maximumFileConcurrency": 2,
+        "detachedDescendantsIncluded": true
+      },
+      "result_file": "test-results/5-snapshot-setup-and-monday-dom.txt"
+    }
+  ],
+  "source_hashes": {
+    "app/purchasing_v4/integration_app.py": "2b8cea8f1d58a7c23de07185dc91a66d40c67bc18c7b44c118a85e83e41732b7",
+    "app/purchasing_v4/juice_head_transition_app.py": "6d20f5c94211c7ec906783cdbb6e31b95c275eec7f2c541ac37765910a2e5b3d",
+    "app/purchasing_v4/submission.py": "27f3d8dca67ba2f7f1cdc584214b1ee608caa1d0226c455dadc19686337744c1",
+    "app/routers/purchasing.py": "44242268bbc58dc0bc53328bc7d93e9e2fe387068e579b33b8f9e25167b60d23",
+    "app/services/juice_head_runout_service.py": "482f19726285fb3f5c1142e92d727cb2cb4dfa2d2220f3d4074a8fad967c7137",
+    "app/services/purchase_order_admin_service.py": "158239247cf73ea8bda4e628e581b378e95c1fcf61e58880b680002b42338294",
+    "app/services/purchasing_attention_service.py": "8c5e248f9b03aed9be5f28ff345dd35f252827604c35b57c3ccbe8b5bb96f597",
+    "app/services/purchasing_payments_service.py": "6ad2d9d32987dac659385598731ef56ba147e3109f7d7cabb9af6e388e17ff3d",
+    "app/services/purchasing_sales_finance_service.py": "5c970ffee9195091c0f8132e3ac5c4bf1ef8d50f8f20100d0a983a6f95e0cae7",
+    "app/services/purchasing_sales_reports_service.py": "d2061b677f1e62c9a959730435f0408c72c8491742465aa15aa3bdc19a95a84c",
+    "app/services/purchasing_session_service.py": "f6274be268420b0970fd7924ea7fd4c92295ad297ae10748a828090e81c7b557",
+    "app/services/v2_consignment_facts_service.py": "865ffbda7887848d03c1ff4c82cf03b1579b4f19328699442e08c11b2bcfb992",
+    "app/services/v2_funding_reports_service.py": "9a32d95a84eae69a5acccf8c02fa2115a6cf9123274b37488fc23b878f9923f9",
+    "app/services/v2_order_payments_service.py": "2968efdc54332a068075f0a80f67c213f714f873ed671c9bc9dc1ab81b90277e",
+    "app/static/v2/juice-head-snapshot.js": "b2c4d0c84d7b7f541bc48ed104f5ccbba0c6d1dedd56fe559c412f6cdc12860c",
+    "app/static/v2/juice-head-transition.html": "048e1a3b7dd6a97ab78dd3678b98d8a98fe3e6eb60b1c71ccacf27aa09285d73",
+    "app/static/v2/juice-head-transition.js": "2a38cf223f75775ff34bbad16ab83749277a67ddf787e62473de0dbfb6f65f9f",
+    "app/templates/purchasing/payments.html": "73763e14f6755e42696bf8054ce4bc7a0a42fbc7d759f9c10bbaef6323c85e1d",
+    "app/templates/v2/order_payments/funding_report_detail.html": "d719183ef2e8fe73822989020d4dfb60abbb9d3551e33dee825b59a3de2ae4f2",
+    "tests/test_juice_head_baseline.py": "1649fcb7614d3979667bddcf65f90a026e41996e15fce067d6d7ba953821f299",
+    "tests/test_juice_head_runout.py": "6edb1d155959189105affae56010c5bc1af09190e340fd703ca2032906fe3213",
+    "tests/test_juice_head_ui.cjs": "05372d3eb64a021a77f27260750aa592059b05fb7f32bcf90d1c3fb2d8ea7434",
+    "tests/test_v2_order_payments_internal_orders.py": "56c6f4ce25adb671bbb1df03735d76d7de948d35193e01e13ea6a5246b669cac"
+  },
+  "new_tables": false,
+  "migrations_required": false,
+  "production_mutations": false,
+  "production_deployment": false,
+  "production_activation": false,
+  "paid_inference": false,
+  "square_catalog_writes": false,
+  "square_switch": "External owner action, read-only verified by Erupted before local activation",
+  "manual_review_policy": "Late or edited historical sources, returns and discrepancies are flagged; no historical reallocation or automated reconciliation",
+  "release_approval": "Required before deployment or activation",
+  "pending_owner_data": [
+    "Last pre-switch Monday acceptance",
+    "Verified company-wide inventory snapshot",
+    "Approved Big COGS",
+    "Approved Streamline purchasing offers and accounting costs",
+    "Selected active credit card",
+    "External Square supplier switch",
+    "Production release and activation approval"
+  ],
+  "visual_validation": "DOM behavior and authenticated report/template HTTP rendering passed; browser visual signoff not performed",
+  "log_format": "Trailing whitespace and blank EOF lines normalized; content otherwise retained",
+  "prior_candidate": "Previous patch and untracked docs/development/juice-runout-20261203 retained as superseded review evidence; excluded from this patch",
+  "storage_policy": "November 19 revocation applied; installed write confinement and shared supervised test controls retained"
+}

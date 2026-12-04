@@ -48,6 +48,8 @@ def create_report(db,*,account,start_date,end_date,store_ids,sku_filter,internal
     overlaps=funding.overlapping_reports(db,account_id=account.id,vendor_id=vendor_id,start_date=start_date,end_date=end_date)
     if overlaps and not overlap_acknowledged:raise ValueError('OVERLAP_ACKNOWLEDGEMENT_REQUIRED')
     data=snapshot(db,account=account,start_date=start_date,end_date=end_date,store_ids=store_ids,query=sku_filter.strip())
+    from app.services.juice_head_runout_service import block_separate_report
+    block_separate_report(db,data['rows'])
     report=FundingReport(account_id=account.id,vendor_id=vendor_id,
         report_number=f'COGS-SALES-{account.id}-{uuid4().hex[:16]}',account_name_snapshot=account.display_name,account_type_snapshot=account.account_type,
         sales_start_date=start_date,sales_end_date=end_date,store_ids=sorted(set(store_ids)),sku_filter=sku_filter.strip() or None,
@@ -123,6 +125,8 @@ def assert_sources_unclaimed(db,*,report_id=None,account_id=None,data):
     """
     from sqlalchemy import or_
     from app.models import ConsignmentReport,ConsignmentReportFactLink
+    from app.services.juice_head_runout_service import block_separate_report
+    block_separate_report(db,data['rows'])
     sale_ids=[r['fact_id'] for r in data['rows'] if not r['is_return']]
     return_ids=[r['fact_id'] for r in data['rows'] if r['is_return']]
     conditions=or_(FundingReportFactLink.sale_fact_id.in_(sale_ids),FundingReportFactLink.return_fact_id.in_(return_ids))

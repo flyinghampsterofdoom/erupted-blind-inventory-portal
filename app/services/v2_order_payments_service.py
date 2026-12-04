@@ -453,6 +453,8 @@ def initialize_order_payment(
         return existing
     if int(classification.vendor_id) != int(order.vendor_id):
         raise ValueError('Vendor classification does not match the V1 purchase order vendor.')
+    from app.services import juice_head_runout_service as snapshot
+    classification=snapshot.card_classification(db,order,classification)
     financial_vendor_id = int(financial_vendor_id or order.vendor_id)
     financial_vendor = db.get(Vendor, financial_vendor_id)
     if not financial_vendor_available(db,financial_vendor):
@@ -462,6 +464,7 @@ def initialize_order_payment(
     method = db.get(PaymentMethod, classification.payment_method_id)
     if method is None or method.category != classification.payment_category:
         raise ValueError('Vendor classification payment method is missing or no longer matches its category.')
+    snapshot.assert_order_finance(db,order,financial_vendor_id,method)
     is_consignment = bool(classification.is_consignment)
     term_days = classification.term_days_snapshot if classification.payment_category == 'TERMS' else None
     order_amount, order_cost_complete = _order_cost_snapshot(db, order.id)
@@ -543,6 +546,9 @@ def initialize_new_order_if_configured(
     classification = current_vendor_classification(db, vendor_id=int(order.vendor_id))
     financial_vendor_id = int(order.vendor_id)
     intended_account_id = group.intended_account_id if group is not None else None
+    from app.services import juice_head_runout_service as snapshot
+    transition=snapshot.managed_order(db,order)
+    if transition:intended_account_id=transition['card_account_id']
     if intended_account_id is None and group is None:
         setting = db.get(VendorPaymentSetting, order.vendor_id)
         from app.services.purchasing_evidence_service import utc
@@ -573,6 +579,9 @@ def initialize_new_order_if_configured(
             term_days_snapshot=None, is_consignment=method.category == 'CONSIGNMENT',
             effective_date=_order_date(order), is_current=False, created_by_principal_id=actor_id)
 
+    from app.services import juice_head_runout_service as snapshot
+    classification=snapshot.card_classification(db,order,classification)
+    if snapshot.managed_order(db,order):financial_vendor_id=order.vendor_id
     if (classification is None or classification.payment_category == 'UNCONFIGURED'
             or classification.effective_date > _order_date(order)):
         return None
@@ -1115,6 +1124,8 @@ def confirm_classification_correction(
     payment = preview['payment']
     order = preview['order']
     method = preview['method']
+    from app.services.juice_head_runout_service import assert_order_finance
+    assert_order_finance(db,order,payment.vendor_id,method)
     replenishment = preview['replenishment']
     prior_status = payment.status
     prior_method_id = payment.payment_method_id
@@ -1272,6 +1283,8 @@ def save_order_financial_assignment(
     if not financial_vendor_available(db,vendor):
         raise ValueError('Choose an active verified Square vendor or a registered local purchasing financial identity.')
     method = db.get(PaymentMethod, payment_method_id)
+    from app.services.juice_head_runout_service import assert_order_finance
+    assert_order_finance(db,order,financial_vendor_id,method)
     if method is None or not method.is_active:
         raise ValueError('Choose an active payment or funding account.')
 
@@ -1765,6 +1778,9 @@ def confirm_vendor_reassignment(
     if not allowed or len(allowed) != len(preview['rows']):
         blocked = next((row.get('blocked_reason') for row in preview['rows'] if not row.get('allowed')), None)
         raise ValueError(blocked or 'One or more selected orders cannot be reassigned.')
+    from app.services.juice_head_runout_service import assert_order_finance
+    for item in allowed:
+        assert_order_finance(db,item['order'],new_vendor_id,db.get(PaymentMethod,item['payment'].payment_method_id))
     operation = VendorAssignmentOperation(
         scope_type='SINGLE' if len(allowed) == 1 else 'BULK', effective_date=effective_date,
         reason=reason.strip(), internal_note=(internal_note or '').strip() or None,
@@ -2381,6 +2397,11 @@ def sync_consignment_replenishment(
     financial_vendor_id = int(db.scalar(select(OrderPayment.vendor_id).where(
         OrderPayment.purchase_order_id == replenishment.purchase_order_id
     )) or replenishment.vendor_id)
+    from app.services import juice_head_runout_service as snapshot
+    transition=snapshot.configuration(db)
+    if snapshot.active(transition) and financial_vendor_id==transition['big_vendor_id'] and any(
+            line.variation_id in transition['items'] for line in lines):
+        raise ValueError('Big-funded Juice Head receiving after the fixed snapshot requires manual review; no Big replenishment offset may be created')
     received_delta = money(sum((row['value'] for row in source_rows), Decimal('0')))
     received_ledger = ConsignmentLedgerEntry(
         vendor_id=financial_vendor_id,

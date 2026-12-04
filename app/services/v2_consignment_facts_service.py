@@ -655,6 +655,8 @@ def _ledger_period_totals(
 
 def generate_report(db: Session, *, vendor_id: int, start_date: date, end_date: date, actor_id: int, ip=None):
     """V3 sales classification; preserve the disabled legacy V2 statement contract."""
+    from app.services.juice_head_runout_service import assert_legacy_period
+    assert_legacy_period(db,vendor_id,start_date,end_date)
     writer=_generate_sales_classified_report if settings.purchasing_v3_phase1_enabled else _generate_legacy_report
     return writer(db,vendor_id=vendor_id,start_date=start_date,end_date=end_date,actor_id=actor_id,ip=ip)
 
@@ -665,6 +667,8 @@ def _generate_sales_classified_report(db: Session, *, vendor_id: int, start_date
     start_at, end_exclusive = _portal_period(start_date, end_date)
     from app.services.purchasing_sales_reports_service import vendor_snapshot
     sales_basis=vendor_snapshot(db,vendor=vendor,start_date=start_date,end_date=end_date)
+    from app.services.juice_head_runout_service import block_separate_report
+    block_separate_report(db,sales_basis['rows'])
     basis_rows={(r['is_return'],r['fact_id']):r for r in sales_basis['rows']}
     prior_previews = db.scalars(select(ConsignmentReport).where(
         ConsignmentReport.vendor_id == vendor_id,
@@ -917,6 +921,8 @@ def _generate_legacy_report(db: Session, *, vendor_id: int, start_date: date, en
 
 
 def finalize_report(db: Session, *, report_id: int, actor_id: int, ip=None):
+    from app.services.juice_head_runout_service import assert_legacy_report
+    assert_legacy_report(db,report_id)
     report = db.get(ConsignmentReport, report_id)
     if report is None: raise LookupError('Report not found.')
     if report.status in {'FINALIZED', 'EMAILED'}: return report

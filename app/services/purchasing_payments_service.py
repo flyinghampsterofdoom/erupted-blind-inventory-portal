@@ -91,11 +91,22 @@ def recommendation(db,*,actor_id,monday=None):
         ConsignmentSaleFact.transacted_at<end_at,ConsignmentSaleFact.square_location_id.in_(locations)).order_by(ConsignmentSaleFact.id)).all()
     linked=db.scalars(select(FundingReport).join(FundingReportFactLink,FundingReportFactLink.report_id==FundingReport.id).where(
         FundingReportFactLink.sale_fact_id.in_([f.id for f in facts]),FundingReport.status.not_in(['DRAFT','VOIDED']))).all()
-    conflicting=[r for r in linked if not funding.is_credit_card_pool_report(r) and not ((r.warning_summary or {}).get('monday_payments') and r.sales_start_date==start and r.sales_end_date==end)]
+    conflicting=[r for r in linked if not (r.warning_summary or {}).get('juice_snapshot') and not funding.is_credit_card_pool_report(r) and not ((r.warning_summary or {}).get('monday_payments') and r.sales_start_date==start and r.sales_end_date==end)]
     from app.services import purchasing_sales_finance_service as sales_finance
     basis=sales_finance.calculate(db,start_date=start,end_date=end)
+    from app.services import juice_head_runout_service as runout
+    transition=runout.configuration(db)
+    snapshot_state=runout.status(db) if runout.active(transition) else None
     category_names={'BIG':'big','STREAMLINE':'streamline','CREDIT_CARD_POOL':'pool'}
     amounts={category_names[k]:Decimal(v) for k,v in basis['totals'].items()}
+    if snapshot_state:
+        ordinary=[r for r in basis['rows'] if not r.get('snapshot_id') or (r.get('accepted_snapshot') and r['category']=='CREDIT_CARD_POOL')]
+        pending=snapshot_state['preview']
+        selected=ordinary+pending['rows']
+        basis['rows']=selected
+        amounts={category_names[c]:sum((Decimal(r['cogs']) for r in selected if r['category']==c),Decimal(0))
+            for c in category_names}
+        amounts['big']+=Decimal(snapshot_state['unpaid_big_obligation'] or '0')
     evidence=[{**row,'category':category_names[row['category']],'lots':[]} for row in basis['rows']]
     issues=basis['issues']
     for issue in issues:
@@ -108,6 +119,8 @@ def recommendation(db,*,actor_id,monday=None):
         for fact in evidence:
             if fact['fact_id'] in linked_ids:
                 for role in _affected({fact['category']}):errors[role]='Sales already represented by finalized reports require review; no duplicate recommendation was created'
+    if snapshot_state and snapshot_state['preview']['errors']:
+        for role in ROLES: errors[role]='Snapshot sales require review: '+'; '.join(snapshot_state['preview']['errors'])
     balances={};recommended={'big':amounts['big'],'streamline':amounts['streamline']}
     for role in ('card1','card2'):
         balances[role]=cards.actual_card_balance(db,account_id=accounts[role].id) if accounts[role] else None
@@ -124,7 +137,7 @@ def recommendation(db,*,actor_id,monday=None):
     existing=db.scalars(select(FundingReport).where(FundingReport.account_id.in_([a.id for a in accounts.values() if a]),
         FundingReport.sales_start_date<=end,FundingReport.sales_end_date>=start,FundingReport.status.not_in(['DRAFT','VOIDED']))).all()
     for report in existing:
-        if not (report.warning_summary or {}).get('monday_payments') and not funding.is_credit_card_pool_report(report):
+        if not (report.warning_summary or {}).get('juice_snapshot') and not (report.warning_summary or {}).get('monday_payments') and not funding.is_credit_card_pool_report(report):
             for role,account in accounts.items():
                 if account and account.id==report.account_id:errors[role]='Existing overlapping COGS reports require review; no duplicate recommendation was created'
     rows=[]
@@ -146,13 +159,20 @@ def recommendation(db,*,actor_id,monday=None):
             'explanation':'Weekly gross quantity × verified unit cost; discounts and returns do not reduce this basis.' if role in ('big','streamline') else 'Optional recommendation: verified card pool × this positive issuer balance ÷ both positive issuer balances; Card 2 receives the cent remainder. Actual payments are owner decisions, independent of this advice.'})
     for row in rows:
         if row['historical_cost_limitations']:row['explanation']+=' Known-cost recommendation excludes disclosed unpriced historical Kratom; full historical COGS is incomplete.'
+    if snapshot_state:
+        for row in rows:
+            if row['role']=='big':
+                row['explanation']='Ordinary weekly Big COGS plus unpaid accepted Juice Head snapshot obligations and the pending snapshot preview, valued at saved Big costs. Accept allocation before recording payment.'
+            elif row['role']=='streamline':
+                row['explanation']='Ordinary Streamline consignment products only. Juice Head units are excluded and belong to the Big snapshot or combined card pool.'
     snapshot={'semantics':sales_finance.SEMANTICS,'detected_sale_units':basis['detected_sale_units'],'excluded':basis['excluded'],'coverage_complete':coverage_complete,'sales_start':str(start),'sales_end':str(end),'monday':str(monday),'rows':rows,'gross_card_pool':str(amounts['pool']),
         'facts':evidence,'issues':issues,'historical_limitations':basis['historical_limitations'],
-        'historical_cogs_complete':basis['historical_cogs_complete'],'merchandise_sale_units':basis['merchandise_sale_units'],'card_balances':{k:str(v) if v is not None else None for k,v in balances.items()}}
+        'historical_cogs_complete':basis['historical_cogs_complete'],'merchandise_sale_units':basis['merchandise_sale_units'],'card_balances':{k:str(v) if v is not None else None for k,v in balances.items()},'juice_snapshot':snapshot_state}
     # Bind payment approval to source accounting and destination accounts.
     # Optional issuer balances, names and allocation advice cannot invalidate
     # an otherwise authorized owner payment or change its entered amounts.
-    financial={k:v for k,v in snapshot.items() if k not in ('rows','card_balances')}
+    financial={k:v for k,v in snapshot.items() if k not in ('rows','card_balances','juice_snapshot')}
+    if snapshot_state:financial['juice_snapshot']={'id':transition['id'],'version':transition['version'],'errors':snapshot_state['preview']['errors'],'unpaid':snapshot_state['unpaid_big_obligation']}
     financial['account_ids']=[[r['role'],r['account_id']] for r in rows]
     financial['accounting_blockers']=[[r['role'],r['unavailable']] for r in rows if r['status']=='blocked']
     snapshot['token']=digest(financial)
@@ -192,6 +212,11 @@ def save(db,*,actor_id,monday,amounts,request_key,token,corrects=None,note=''):
         db.expire_all()  # Re-read source/configuration after waiting for transaction locks.
         snapshot=recommendation(db,actor_id=actor_id,monday=monday)
         if token!=snapshot['token']:raise Conflict('Sales, costs, classifications or payment accounts changed; refresh and review. Your actual amounts are retained.')
+    from app.services import juice_head_runout_service as runout
+    if not latest and snapshot.get('juice_snapshot'):
+        pending=snapshot['juice_snapshot']['preview']
+        if pending['errors'] or pending['rows']:
+            raise Conflict('Accept the Juice Head snapshot allocation before recording payments')
     batch=PurchasingPaymentBatch(sales_start=start,sales_end=end,monday=monday,payment_date=today(),revision=latest.revision+1 if latest else 1,
         request_key=request_key,supersedes_id=latest.id if latest else None,request_payload=intent,recommendations=snapshot,
         note=note.strip() or None,actor_id=actor_id)
@@ -209,31 +234,47 @@ def save(db,*,actor_id,monday,amounts,request_key,token,corrects=None,note=''):
             entry.reversal_id=reversal.id
         report=db.get(FundingReport,prior.report_id) if prior and prior.report_id else None
         row=next(r for r in snapshot['rows'] if r['role']==role)
-        if not latest and role in ('big','streamline') and row['recommended'] is not None:
+        ordinary_sources=[f for f in snapshot['facts'] if f['category']==role and not f.get('snapshot_id')]
+        ordinary_amount=sum((Decimal(f['gross_cogs']) for f in ordinary_sources),Decimal(0)).quantize(CENT)
+        if not latest and role in ('big','streamline') and row['recommended'] is not None and (ordinary_amount>0 or not snapshot.get('juice_snapshot')):
             report=FundingReport(account_id=account.id,vendor_id=account.vendor_id,report_number=f'MONDAY-{batch.id}-{role}',
                 account_name_snapshot=account.display_name,account_type_snapshot=account.account_type,sales_start_date=start,sales_end_date=end,
-                status='FINALIZED',calculated_cogs=Decimal(row['recommended']),finalized_at=now(),finalized_by_principal_id=actor_id,
+                status='FINALIZED',calculated_cogs=ordinary_amount,finalized_at=now(),finalized_by_principal_id=actor_id,
                 created_by_principal_id=actor_id,warning_summary={'monday_payments':batch.id,
                     'historical_limitations':snapshot.get('historical_limitations',[]),
                     'basis':'Known-cost gross sale COGS; disclosed unpriced historical Kratom excluded; returns excluded; card pool proportional to actual issuer balances' if row.get('historical_cost_limitations') else 'Gross sale COGS; returns excluded; card pool proportional to actual issuer balances'},
                 finalized_snapshot={'monday_payments':batch.id,'recommended':row['recommended'],'snapshot':snapshot})
             db.add(report);db.flush()
             summary_line=FundingReportLine(report_id=report.id,normalized_sku='WEEKLY-COGS',sku_snapshot='WEEKLY-COGS',product_name_snapshot='Weekly gross COGS dollar allocation',
-                units_sold=0,units_returned=0,net_units=0,extended_cogs=Decimal(row['recommended']),mapping_effective_date_snapshot=start,source_transaction_count=sum(f['category']==(role if role in ('big','streamline') else 'pool') for f in snapshot['facts']))
+                units_sold=0,units_returned=0,net_units=0,extended_cogs=ordinary_amount,mapping_effective_date_snapshot=start,source_transaction_count=sum(f['category']==(role if role in ('big','streamline') else 'pool') for f in snapshot['facts']))
             db.add(summary_line);db.flush()
             category=role if role in ('big','streamline') else 'pool'
-            sources=[f for f in snapshot['facts'] if f['category']==category]
-            remaining=Decimal(row['recommended']);basis=sum((Decimal(f['gross_cogs']) for f in sources),Decimal(0))
+            sources=ordinary_sources
+            remaining=ordinary_amount;basis=sum((Decimal(f['gross_cogs']) for f in sources),Decimal(0))
             for i,fact in enumerate(sources):
-                share=remaining if i==len(sources)-1 else (Decimal(row['recommended'])*Decimal(fact['gross_cogs'])/basis).quantize(CENT,rounding=ROUND_HALF_UP) if basis else Decimal(0)
+                share=remaining if i==len(sources)-1 else (ordinary_amount*Decimal(fact['gross_cogs'])/basis).quantize(CENT,rounding=ROUND_HALF_UP) if basis else Decimal(0)
                 remaining-=share
                 db.add(FundingReportFactLink(report_id=report.id,report_line_id=summary_line.id,sale_fact_id=fact['fact_id'],cogs_amount_snapshot=share))
         entry.report_id=report.id if report else None
         db.flush()
         if entry.actual>0:
+            allocations={}
+            available=entry.actual
+            if role=='big' and snapshot.get('juice_snapshot'):
+                config=snapshot['juice_snapshot']['configuration']
+                for run in config['runs']:
+                    for rid in run['report_ids']:
+                        saved=db.get(FundingReport,rid)
+                        if saved.vendor_id!=config['big_vendor_id']:continue
+                        position=funding.report_position(db,report_id=rid)
+                        due=position['remaining_amount']
+                        if due is None:raise Conflict('Snapshot obligation requires manual review')
+                        share=min(available,max(Decimal(0),due))
+                        if share:allocations[rid]=share;available-=share
+            if report and available:allocations[report.id]=available
             payment=funding.record_payment(db,account_id=account.id,entry_type='PAYMENT',amount=entry.actual,payment_date=today(),
                 payment_source='Owner-reported Monday payment',confirmation_number='',reason=f'Monday payments {monday}',internal_note=note.strip(),
-                allocations={report.id:entry.actual} if report else {},actor_id=actor_id,idempotency_key=f'monday-{batch.id}-{role}',weekly_batch_id=batch.id)
+                allocations=allocations,actor_id=actor_id,idempotency_key=f'monday-{batch.id}-{role}',weekly_batch_id=batch.id)
             entry.payment_id=payment.id
         db.flush()
     log_audit(db,actor_principal_id=actor_id,action='MONDAY_PAYMENTS_CORRECTED' if latest else 'MONDAY_PAYMENTS_SAVED',session_id=None,ip=None,

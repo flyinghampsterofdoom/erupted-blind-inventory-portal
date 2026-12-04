@@ -1,8 +1,16 @@
 {% extends 'purchasing/layout.html' %}
-{% block page_scripts %}<script src="/v2-assets/monday-payments.js?v={{ asset_version }}-owner-payments-v3" defer></script>{% endblock %}
+{% block page_scripts %}<script src="/v2-assets/juice-head-snapshot.js?v={{ asset_version }}" defer></script><script src="/v2-assets/monday-payments.js?v={{ asset_version }}-owner-payments-v3" defer></script>{% endblock %}
 {% block purchasing_content %}
 <div id="monday-payments" data-owner="{{ principal.id }}" data-csrf="{{ csrf_token(request) }}">
 <section class="v2-page-heading"><div><p class="v2-eyebrow">Purchasing V3 · Order Payments</p><h1>Monday Payments — {{ payments.recommendation.monday }}</h1><p>Sales period: {{ payments.recommendation.sales_start }}–{{ payments.recommendation.sales_end }} · Gross COGS · USD</p></div><a class="v2-button v2-button--secondary" href="/v2/payment-methods">Payment Methods</a></section>
+<section class="v2-card" id="juice-snapshot" data-csrf="{{ csrf_token(request) }}">
+<h2>Juice Head snapshot runout</h2><p><a href="/management/purchasing/juice-head-transition">Capture, approve or review the immutable snapshot</a></p>
+<p data-snapshot-state></p><p>Allocation uses gross Square sales since the last accepted cutoff, at any interval. Accepting records an unpaid Big obligation and card-pool allocation. Payment is recorded separately above.</p>
+<label>Sales cutoff <input type="datetime-local" data-snapshot-cutoff step="1"></label>
+<button class="v2-button v2-button--secondary" data-snapshot-preview>Preview allocation</button>
+<div style="overflow-x:auto"><table class="v2-table"><thead><tr><th>Product / SKU</th><th>Sold</th><th>Big units</th><th>Card pool units</th><th>Big remaining</th><th>Saved Big COGS</th><th>Big payment</th></tr></thead><tbody data-snapshot-rows></tbody></table></div>
+<p data-snapshot-total></p><details><summary>Accepted snapshot runs</summary><div data-snapshot-history></div></details><p data-snapshot-error role="alert"></p>
+<button class="v2-button" data-snapshot-accept disabled>Accept allocation — does not record payment</button></section>
 <div class="v2-card"><div class="purchasing-controls"><label>Payment Monday<input type="date" data-monday value="{{ payments.recommendation.monday }}" /></label><button class="v2-button v2-button--secondary" data-refresh>Refresh Recommendations</button><span role="status" data-state>Ready</span></div>
 <p class="v2-muted">Recommendations are not payments. Saving records what you report paying; it does not send money. Combined credit card COGS is calculated from Square sales and established costs. Balance-based allocations are optional advice. You choose each actual payment; saving never sends money.</p>
 <p class="v2-alert v2-alert--danger" role="alert" data-error hidden></p>

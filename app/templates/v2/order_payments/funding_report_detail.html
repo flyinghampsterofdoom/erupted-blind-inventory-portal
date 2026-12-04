@@ -2,7 +2,9 @@
 {% from "v2/order_payments/_shared.html" import tabs, money with context %}
 {% block content %}
 {% set sales_classification = (report.warning_summary or {}).get('sales_classification') %}
-{% if sales_classification %}<section class="v2-card"><h2>Sales-based financing calculation</h2><p>Square determines quantities and dates. Established product costs and SKU classifications determine COGS. {{ 'All vendors · combined credit card COGS pool. Your payments are recorded separately; issuer balances are optional.' if sales_classification.all_vendors else 'SKU financing classification selects this consignment account.' }} Receiving records are not required.</p><p>Detected sales: {{ sales_classification.detected_sale_units }} units · returns: {{ sales_classification.detected_return_units }} units · verified COGS: {{ money(sales_classification.known_cogs|float) }}</p>
+{% set snapshot_report = (report.warning_summary or {}).get('juice_snapshot') %}
+{% if snapshot_report %}<section class="v2-card"><h2>Accepted Juice Head snapshot allocation</h2><p>Sales cutoff: {{ snapshot_report.start }} through {{ snapshot_report.cutoff }} (exclusive). Saved Big snapshot COGS determines Big obligations. Overflow belongs to the combined card pool. Acceptance does not record payment.</p><a href="/management/purchasing/payments">Review remaining snapshot balances and payments</a></section>{% endif %}
+{% if sales_classification %}<section class="v2-card"><h2>Sales-based financing calculation</h2><p>Square determines quantities and dates. Established product costs and SKU classifications determine COGS. {{ 'All vendors · combined credit card COGS pool. Your payments are recorded separately; issuer balances are optional.' if sales_classification.all_vendors else ('Saved Big snapshot COGS determines this allocation.' if snapshot_report else 'SKU financing classification selects this consignment account.') }} Receiving records are not required.</p><p>Detected sales: {{ sales_classification.detected_sale_units }} units · returns: {{ sales_classification.detected_return_units }} units · verified COGS: {{ money(sales_classification.known_cogs|float) }}</p>
 {% if report.calculated_cogs is none %}<p class="v2-alert" role="alert">Calculation incomplete. {{ sales_classification.allocation_error or 'Resolve the listed costs or attribution exceptions.' }} Verified COGS is a partial amount, not the complete payable.</p>{% endif %}
 {% if sales_classification.report_mode=='COMBINED_POOL' %}<p class="v2-alert">This report records combined credit card COGS. It does not assign debt to this individual card or determine what you must pay. <a href="/management/purchasing/payments">Record owner-determined payments in Monday Payments.</a></p>{% endif %}
 {% for limitation in sales_classification.historical_limitations or [] %}<p class="v2-alert"><strong>Known-cost subtotal; full historical COGS incomplete.</strong> {{ limitation.product }} · {{ limitation.quantity }} units · {{ limitation.message }}</p>{% endfor %}
@@ -144,7 +146,7 @@
 <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
 <label>Optional reason<input name="reason"></label>
 <div class="v2-row-actions"><button class="v2-button v2-button--danger">Delete Draft</button><a class="v2-button v2-button--secondary" href="/v2/funding-accounts/{{ account.id }}/reports/{{ report.id }}">Cancel</a></div>
-</form></details></div>{% elif report.status != 'VOIDED' and not monday_report %}<details>
+</form></details></div>{% elif report.status != 'VOIDED' and not monday_report and not snapshot_report %}<details>
 <summary>Void this report</summary>
 <p>Voiding removes it from active overlap and settlement work while preserving every line, source, adjustment, and payment record.</p>
 <form method="post" action="/v2/funding-accounts/{{ account.id }}/reports/{{ report.id }}/void">

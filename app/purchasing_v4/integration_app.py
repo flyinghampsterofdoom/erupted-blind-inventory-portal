@@ -125,6 +125,8 @@ def create_app(isolated_url,*,source_namespace,owner_principal_id,capabilities=C
     def navigation(request:Request,owner_id=Depends(owner)):
         return backend_navigation(request)
 
+    from .juice_head_transition_app import register as register_juice_transition
+    register_juice_transition(app,v4.state.engine,owner,configuration_enabled=capabilities.configuration)
     receiving_worksheet_path=None
     if target is not None and settings.purchasing_v4_receiving_enabled:
         from .receiving_worksheet_app import PAGE_PATH,register
@@ -216,7 +218,7 @@ def create_app(isolated_url,*,source_namespace,owner_principal_id,capabilities=C
         if target is not None and receiving_worksheet_path:
             mode+=' The receiving worksheet uses the existing purchase-order inventory service.'
             rows+='<tr><th>Existing purchase-order receiving</th><td>Enabled for the owner</td></tr>'
-        return '<!doctype html><html lang="en"><meta charset="utf-8"><title>Purchasing V4 readiness</title><main><h1>Purchasing V4 · release qualification</h1><p>'+mode+'</p><p><a href="/purchasing-v4">Purchasing worksheet</a> · <a href="/purchasing-v4/policies">Policies and suppliers</a> · <a href="/management/ordering-tool">Legacy purchase orders</a>'+receiving_link+'</p><p><a href="/api/purchasing-v4/reconciliation">Historical reconciliation · read only</a> · <a href="/api/purchasing-v4/evidence-status">Source evidence status · read only</a></p><p>Private schema: '+escape(schema)+'</p><table>'+rows+'</table><p>Automatic forecasting requires qualified source evidence and owner-approved numerical settings. Live email requires dedicated provider and DNS qualification. Existing PO writers and commitments remain authoritative.</p></main></html>'
+        return '<!doctype html><html lang="en"><meta charset="utf-8"><title>Purchasing V4 readiness</title><main><h1>Purchasing V4 · release qualification</h1><p>'+mode+'</p><p><a href="/purchasing-v4">Purchasing worksheet</a> · <a href="/purchasing-v4/policies">Policies and suppliers</a> · <a href="/management/purchasing/juice-head-transition">Juice Head transition</a> · <a href="/management/ordering-tool">Legacy purchase orders</a>'+receiving_link+'</p><p><a href="/api/purchasing-v4/reconciliation">Historical reconciliation · read only</a> · <a href="/api/purchasing-v4/evidence-status">Source evidence status · read only</a></p><p>Private schema: '+escape(schema)+'</p><table>'+rows+'</table><p>Automatic forecasting requires qualified source evidence and owner-approved numerical settings. Live email requires dedicated provider and DNS qualification. Existing PO writers and commitments remain authoritative.</p></main></html>'
     return app
 
 

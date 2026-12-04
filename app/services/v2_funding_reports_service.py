@@ -2880,6 +2880,8 @@ def void_report(db: Session, *, report_id: int, reason: str, actor_id: int, ip=N
     report = db.get(FundingReport, report_id)
     if report is None or report.status in {'DRAFT', 'VOIDED'}:
         raise ValueError('Report not available to void.')
+    from app.services.juice_head_runout_service import protect_report
+    protect_report(report)
     if (report.warning_summary or {}).get('monday_payments'):
         raise ValueError('Use the explicit Monday payment correction; its frozen COGS report must remain in history.')
     if not reason.strip():
@@ -3016,7 +3018,8 @@ def record_payment(db: Session, *, account_id: int, entry_type: str, amount: Dec
             PurchasingPaymentBatchEntry.batch_id==weekly_batch_id,PurchasingPaymentBatchEntry.account_id==account.id))
         if not batch or batch.actor_id!=actor_id or not weekly_entry or weekly_entry.payment_id is not None or weekly_entry.actual!=money(amount):
             raise ValueError('Payment does not match its authorized weekly batch entry.')
-        if set(allocations)!=(set([weekly_entry.report_id]) if weekly_entry.report_id else set()):
+        from app.services.juice_head_runout_service import valid_weekly_allocations
+        if set(allocations)!=(set([weekly_entry.report_id]) if weekly_entry.report_id else set()) and not valid_weekly_allocations(db,batch,weekly_entry,allocations):
             raise ValueError('Weekly payment report allocation does not match its batch.')
         vendor=db.get(Vendor,account.vendor_id) if account.account_type=='CONSIGNMENT' else None
     elif account.account_type=='CREDIT_CARD' and vendor_id is None and not allocations and uses_actual_authority(db,account_id=account.id):
@@ -3360,6 +3363,8 @@ def delete_report(
         report = db.get(FundingReport, report_id)
         if report is None:
             raise LookupError('Report not found.')
+        from app.services.juice_head_runout_service import protect_report
+        protect_report(report)
         if (report.warning_summary or {}).get('monday_payments'):
             raise ValueError('Use the explicit Monday payment correction; weekly audit reports cannot be deleted.')
         if report.account_id != account_id:

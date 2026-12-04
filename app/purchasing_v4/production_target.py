@@ -27,8 +27,8 @@ class OwnerInspectionTarget:
             'SELECT current_database(),current_user,pg_is_in_recovery()')).one()
         if (database,user,recovery) != (self.database_name,self.database_user,False):
             raise PermissionError('Owner inspection server identity mismatch')
-        # Scheduling0054–0057 and isolated Explorer0058 preserve procurement data and capabilities.
-        if connection.scalar(text('SELECT version_num FROM public.alembic_version')) not in {'20261027_0053','20261102_0054','20261103_0055','20261107_0056','20261119_0057','20261120_0058'}:
+        # Scheduling0054–0057 and isolated Explorer0058 and the snapshot0059 guard preserve procurement data and capabilities.
+        if connection.scalar(text('SELECT version_num FROM public.alembic_version')) not in {'20261027_0053','20261102_0054','20261103_0055','20261107_0056','20261119_0057','20261120_0058','20261204_0059'}:
             raise RuntimeError('Owner inspection requires qualified public schema 0053 or additive scheduling0054–0057 / Explorer0058')
         if not connection.scalar(text("SELECT EXISTS(SELECT 1 FROM public.principals WHERE id=:id AND role::text='ADMIN' AND active)"), {'id':self.owner_principal_id}):
             raise PermissionError('Configured purchasing owner is not active')

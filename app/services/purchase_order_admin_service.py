@@ -2305,6 +2305,10 @@ def submit_purchase_order(db: Session, *, purchase_order_id: int, actor_principa
         )
     ).scalars().all()
     active_lines = [line for line in lines if int(line.ordered_qty or 0) > 0]
+    from app.services.juice_head_runout_service import assert_supplier
+    assert_supplier(db,[line.variation_id for line in active_lines],po.vendor_id)
+    from app.services.juice_head_runout_service import assert_purchase_prices
+    assert_purchase_prices(db,active_lines,po.vendor_id)
     for line in lines:
         if int(line.ordered_qty or 0) <= 0:
             line.removed = True

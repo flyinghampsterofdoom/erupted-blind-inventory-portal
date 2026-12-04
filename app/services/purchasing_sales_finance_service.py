@@ -102,10 +102,12 @@ def calculate(db,*,start_date,end_date,store_ids=None,include_returns=False,quer
                 'action':'Correct established product cost' if cost_problem else 'Review SKU classification','lots':[]})
         else:rows.append(row)
     totals={category:sum((Decimal(r['cogs']) for r in rows if r['category']==category),Decimal(0)) for category in ('BIG','STREAMLINE','CREDIT_CARD_POOL')}
-    return {'semantics':SEMANTICS,'rows':rows,'issues':issues,'totals':{k:str(v.quantize(CENT)) for k,v in totals.items()},
+    result = {'semantics':SEMANTICS,'rows':rows,'issues':issues,'totals':{k:str(v.quantize(CENT)) for k,v in totals.items()},
         'detected_sale_units':str(detected),'merchandise_sale_units':str(merchandise),
         'historical_limitations':limitations,'historical_cogs_complete':not issues and not limitations,'excluded':excluded,'start_date':str(start_date),'end_date':str(end_date),
         'include_returns':include_returns,'store_ids':sorted(s.id for s in selected)}
+    from app.services import juice_head_runout_service as snapshot
+    return snapshot.overlay(db, result)
 
 
 def split_pool(db,rows,accounts):

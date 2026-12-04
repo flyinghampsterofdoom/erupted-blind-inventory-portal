@@ -254,6 +254,17 @@ def _authorize(c,*,actor_id,command_id,review_id,acknowledged,source_namespace):
         if configuration_digest!=p['configuration_digest'] or supply_digest!=p['supply_digest']:raise controls.Conflict('Incoming supply, pending requests or supplier configuration changed after review; refresh and review again')
         if selection_digest(selected)!=p['selection_digest']:raise controls.Conflict('Exact reviewed product quantities, pack or supplier decisions changed')
         if {r['id'] for r in selected}!={r['row_id'] for r in p['lines']}:raise controls.Conflict('Reviewed product selection changed')
+    from sqlalchemy.orm import Session
+    from app.services import juice_head_runout_service as snapshot
+    with Session(bind=c,join_transaction_mode='create_savepoint') as snapshot_db:
+        if snapshot.configuration(snapshot_db):
+            for group in p['groups']:
+                vendors=list(c.scalars(text('SELECT legacy_vendor_id FROM purchasing_v4.supplier_reference WHERE source_namespace=:ns AND supplier_id=:id'),
+                    dict(ns=source_namespace,id=group['supplier_id'])))
+                vendor=vendors[0] if len(set(vendors))==1 else None
+                refs=[supply['reference_mapping'][r['variation_id']] for r in p['lines'] if r['supplier_id']==group['supplier_id']]
+                snapshot.assert_supplier(snapshot_db,refs,vendor)
+        snapshot_db.commit()
     aid=str(uuid5(UUID(rid),'owner-authorization'));children=[]
     c.execute(text('SET LOCAL ROLE erupted_v4_po_writer'))
     try:
@@ -307,6 +318,11 @@ def _authorize(c,*,actor_id,command_id,review_id,acknowledged,source_namespace):
 
 
 def authorize(c,*,queue_delivery=True,**kwargs):
+    from sqlalchemy.orm import Session
+    from app.services import juice_head_runout_service as snapshot
+    with Session(bind=c,join_transaction_mode='create_savepoint') as snapshot_db:
+        if snapshot.configuration(snapshot_db):snapshot.locked(snapshot_db)
+        snapshot_db.commit()
     with c.begin_nested():
         result=_authorize(c,**kwargs)
         if queue_delivery and not result.get('replayed'):

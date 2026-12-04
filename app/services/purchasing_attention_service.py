@@ -109,7 +109,8 @@ def workspace(db,*,actor_id,gateway=None):
             latest=max(assigned,key=lambda r:(r['ordered_at'],r['line_id']))
             if latest['unit_cost'] is None or Decimal(latest['unit_cost'])<0:
                 cost_targets[(vid,latest['vendor_id'])]=('received',latest)
-    for saved in db.scalars(select(Decision).where(Decision.kind=='COST')):
+    from app.services.juice_head_runout_service import KEY as runout_configuration_key
+    for saved in db.scalars(select(Decision).where(Decision.kind=='COST',Decision.subject_key!=runout_configuration_key)):
         vid=saved.subject_key.rsplit(':',1)[0];vendor_id=saved.value['vendor_id']
         if saved.value.get('basis_data',{}).get('source')=='configured':
             cost_targets.setdefault((vid,vendor_id),('configured',mappings.get((vid,vendor_id),[])))
@@ -155,6 +156,9 @@ def save(db,*,actor_id,request_key,changes,gateway=None):
         if prior.meta['payload_hash']!=payload_hash:raise Conflict('Retry key already used for different decisions')
         return prior.meta['result']
     keys=[(c['kind'],str(c['key'])) for c in changes]
+    from app.services.juice_head_runout_service import KEY as reserved_snapshot
+    if any(key==reserved_snapshot for kind,key in keys):
+        raise ValueError('Reserved financial snapshot is not ordinary purchasing configuration')
     if len(set(keys))!=len(keys):raise ValueError('Select each decision once')
     # All card-role edits serialize together, including previously absent rows.
     locks=sorted({('CARD','roles') if k=='CARD' else (k,v) for k,v in keys})

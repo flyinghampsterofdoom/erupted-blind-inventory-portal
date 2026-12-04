@@ -711,6 +711,10 @@ def create_po(db, *, session_id, supplier_id, actor_id, category=None):
     if session.status!='ACTIVE' or group.status!='OPEN':raise ValueError('This vendor group is no longer open')
     lines=uncommitted_lines(db,session,[line for line in _lines(db,session) if line.supplier_id==supplier_id and not line.removed and line.quantity>0],category=category)
     if not lines:raise ValueError('This group has no purchasing quantities')
+    from app.services.juice_head_runout_service import assert_supplier
+    assert_supplier(db,[line.variation_id for line in lines],supplier_id)
+    from app.services.juice_head_runout_service import assert_purchase_prices
+    assert_purchase_prices(db,lines,supplier_id)
     revision=db.scalar(select(PurchasingSessionRevision).where(PurchasingSessionRevision.session_id==session.id,
         PurchasingSessionRevision.number==session.revision))
     observed=datetime.fromisoformat(revision.evidence['observed_at'])

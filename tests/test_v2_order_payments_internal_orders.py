@@ -75,6 +75,7 @@ TABLES = (
     'consignment_replenishment_receipts', 'consignment_replenishment_receipt_lines',
     'consignment_receipt_allocations',
     'funding_accounts',
+    'purchasing_owner_decisions',  # Existing transition configuration is read by accounting guards.
     'purchasing_session_groups',  # Existing financing hook reads optional V3 intended accounts.
     'purchasing_session_lines',  # Split category POs retain per-product intended-account snapshots.
 )
