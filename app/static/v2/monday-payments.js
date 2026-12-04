@@ -12,7 +12,7 @@ const storage=()=>`erupted-monday:${root.dataset.owner}:${rec.monday}`;
 const amounts=()=>Object.fromEntries(roles.map(r=>[r,fields[r].value]));
 function showError(message){error.textContent=message;error.hidden=!message;}
 function total(){
- root.querySelector('[data-actual-total]').textContent=roles.every(r=>fields[r].value!==''&&fields[r].validity.valid)?usd(roles.reduce((s,r)=>s+Number(fields[r].value),0)):'Enter all four amounts';
+ root.querySelector('[data-actual-total]').textContent=roles.every(r=>fields[r].value!==''&&fields[r].validity.valid)?usd(roles.reduce((s,r)=>s+Number(fields[r].value),0)):'Enter all actual amounts';
  for(const row of rec.rows){const text=root.querySelector(`[data-role="${row.role}"] [data-payment-difference]`);if(!text)continue;
   const value=fields[row.role].value;text.textContent=value===''?'':row.recommended==null?'Owner-entered actual payment; no allocation recommendation.':`Difference from recommendation: ${usd(Number(value)-Number(row.recommended))}. Your actual amount is allowed.`;
  }
@@ -30,6 +30,12 @@ function render(initial=false){
  }
  rec.rows.forEach(r=>{
   const tr=root.querySelector(`[data-role="${r.role}"]`),consignment=['big','streamline'].includes(r.role),current=data.recommendation.rows.find(c=>c.role===r.role)||r;
+  if(r.retired&&fields[r.role].value==='')fields[r.role].value='0.00';
+  const retiredAmount=r.retired&&Number(fields[r.role].value||0)!==0;
+  const legacyPosition=data.payables?.[r.role];
+  const legacyReview=r.retired&&(legacyPosition?.value==null||Number(legacyPosition.value)!==0||Number(rec.legacy_streamline_cogs||0)!==0);
+  tr.hidden=!!r.retired&&!retiredAmount&&!legacyReview;
+  tr.querySelector('strong').textContent=r.label;
   tr.querySelector('[data-account-name]').textContent=r.name;
   tr.querySelector('[data-account-link]').href=r.account_id?`/v2/funding-accounts/${r.account_id}`:'/v2/payment-methods';
   tr.querySelector('[data-account-link]').textContent=r.account_id?'Account activity':'Configure account';
@@ -54,14 +60,15 @@ function render(initial=false){
    tr.querySelector('[data-save-balance]').disabled=busy||!current.account_id||changed;
   }
  });
- const exposure=roles.map(role=>['big','streamline'].includes(role)?data.payables?.[role]?.value:(data.card_exposures?.[role]||data.recommendation.rows.find(r=>r.role===role))?.balance);
+ const exposure=roles.filter(role=>!rec.rows.find(row=>row.role===role)?.retired).map(role=>['big','streamline'].includes(role)?data.payables?.[role]?.value:(data.card_exposures?.[role]||data.recommendation.rows.find(r=>r.role===role))?.balance);
  root.querySelector('[data-exposure-total]').textContent=exposure.some(v=>v==null)?'Incomplete · known '+usd(exposure.reduce((sum,v)=>sum+Number(v||0),0)):usd(exposure.reduce((sum,v)=>sum+Number(v),0));
  renderEvidence();
+ root.querySelector('[data-account-reviewed]').parentElement.lastChild.textContent=' I reviewed all actual amounts against these payment accounts.';
  root.querySelector('[data-account-review]').hidden=!accountReviewRequired;root.querySelector('[data-account-review-message]').textContent='Payment accounts changed since this draft. Actual amounts are retained; review each before saving. Previous accounts: '+(draftAccounts?.map(r=>r.name+' (#'+r.account_id+')').join(', ')||'older draft has no account snapshot')+'.';
  root.querySelector('[data-recommended-total]').textContent=rec.rows.some(r=>r.recommended===null)?'Available recommendations '+usd(rec.rows.reduce((s,r)=>s+Number(r.recommended||0),0)):usd(rec.rows.reduce((s,r)=>s+Number(r.recommended),0));
  renderValuations();
  const locked=!!data.latest&&!correcting;
- roles.forEach(r=>fields[r].disabled=locked||busy);save.disabled=locked||busy||accountReviewRequired||rec.rows.some(r=>!r.account_id);
+ roles.forEach(r=>fields[r].disabled=locked||busy||(rec.rows.find(row=>row.role===r)?.retired&&Number(fields[r].value||0)===0));save.disabled=locked||busy||accountReviewRequired||rec.rows.some(r=>!r.account_id);
  root.querySelector('[data-monday]').disabled=busy;root.querySelector('[data-refresh]').disabled=busy;root.querySelector('[data-note]').disabled=busy;cancel.disabled=busy;root.querySelectorAll('[data-correct]').forEach(b=>b.disabled=busy);
  root.querySelector('[data-correction]').hidden=!correcting;root.querySelector('[data-note-wrap]').hidden=!correcting;cancel.hidden=!correcting;save.textContent=correcting?'Save correction':'Save Payments';total();
 }
@@ -126,6 +133,7 @@ function renderValuations(){
  if(!root.querySelector('[data-valuation-disclosure]').open)return;
  for(const role of ['big','streamline']){
   const v=data.inventory_values?.[role],detail=root.querySelector(`[data-valuation-detail="${role}"]`);if(!v||!detail)continue;
+  detail.hidden=!!v.retired;if(v.retired)continue;
   detail.querySelector('[data-valuation-summary]').textContent=v.complete?`${usd(v.value)} · observed ${v.observed_at}`:`Incomplete valuation. Known portion ${usd(v.known_value)} is not the account total. Observed ${v.observed_at}`;
   const issues=detail.querySelector('[data-valuation-issues]');issues.replaceChildren();
   for(const problem of v.issues){const li=document.createElement('li');li.textContent=`${problem.sku}${problem.variation_id?' ['+problem.variation_id+']':''}: ${problem.message}`;issues.append(li);}
@@ -151,8 +159,10 @@ root.querySelectorAll('[data-correct]').forEach(button=>button.addEventListener(
 }));
 cancel.addEventListener('click',()=>{accountReviewRequired=false;draftAccounts=null;correcting=null;rec=data.latest?.recommendations||data.recommendation;localStorage.removeItem(storage());render(true);showError('');});
 save.addEventListener('click',async()=>{
- if(busy||accountReviewRequired)return;if(roles.some(r=>fields[r].value===''||!fields[r].validity.valid)){showError('Enter four nonnegative amounts with no more than two decimals. Zero is allowed.');return;}
- busy=true;render();showError('');retain();status.textContent='Saving all four accounts…';
+ if(busy||accountReviewRequired)return;
+ if(rec.rows.some(r=>r.retired&&Number(fields[r.role].value||0)!==0)){showError('Streamline consignment has ended. Clear its unsent actual amount and review your card payments; earlier obligations remain in account activity.');return;}
+ if(roles.some(r=>fields[r].value===''||!fields[r].validity.valid)){showError('Enter nonnegative amounts with no more than two decimals. Zero is allowed.');return;}
+ busy=true;render();showError('');retain();status.textContent='Saving payments…';
  const body={monday:rec.monday,amounts:amounts(),request_key:key,token:rec.token,corrects:correcting,note:root.querySelector('[data-note]').value};
  try{
   const response=await fetch('/management/purchasing/payments',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':root.dataset.csrf},body:JSON.stringify(body)});

@@ -569,10 +569,17 @@ def overlay(db, basis):
     return basis
 
 
+def streamline_credit_active(config, as_of=None):
+    return active(config) and (as_of is None or
+        utc(as_of) >= utc(datetime.fromisoformat(config['activated_at'])))
+
+
 def managed_order(db, order):
     config = configuration(db)
     if not active(config) or utc(order.ordered_at or order.submitted_at or order.created_at) < utc(datetime.fromisoformat(config['activated_at'])):
         return None
+    if order.vendor_id == config['streamline_vendor_id']:
+        return config
     vids = set(db.scalars(select(PurchaseOrderLine.variation_id).where(
         PurchaseOrderLine.purchase_order_id == order.id, PurchaseOrderLine.removed.is_(False))))
     return config if vids & set(config['items']) else None
@@ -584,8 +591,7 @@ def assert_supplier(db, variation_ids, vendor_id):
     if active(config) and selected & set(config['items']):
         if vendor_id != config['streamline_vendor_id']:
             raise RunoutError('Juice Head purchasing now uses Streamline exclusively')
-        if selected-set(config['items']):
-            raise RunoutError('Submit Juice Head separately from other Streamline products because each PO has one financial treatment')
+        # Every new Streamline line shares the selected card treatment.
 
 
 def card_classification(db, order, classification):
@@ -601,7 +607,7 @@ def card_classification(db, order, classification):
     account = db.get(FundingAccount, config['card_account_id'])
     method = db.get(PaymentMethod, account.payment_method_id) if account else None
     if not account or not account.is_active or not method or not method.is_active or method.category != 'CREDIT_CARD':
-        raise RunoutError('Configure the approved credit card for new Juice Head orders')
+        raise RunoutError('Configure the approved credit card for all new Streamline orders')
     return VendorPaymentClassification(vendor_id=order.vendor_id, payment_method_id=method.id,
         payment_category='CREDIT_CARD', payment_method_label_snapshot=method.display_name,
         is_consignment=False, effective_date=utc(order.created_at).date(), is_current=False,
@@ -610,8 +616,13 @@ def card_classification(db, order, classification):
 
 def assert_order_finance(db, order, financial_vendor_id, method):
     config = managed_order(db, order)
-    if config and (financial_vendor_id != config['streamline_vendor_id'] or not method or method.category != 'CREDIT_CARD'):
-        raise RunoutError('New Juice Head purchases require Streamline credit-card financing; no consignment replenishment offsets')
+    if config:
+        from app.models import FundingAccount
+        account = db.get(FundingAccount, config['card_account_id'])
+        if (financial_vendor_id != config['streamline_vendor_id'] or not account or
+                not account.is_active or not method or not method.is_active or
+                method.category != 'CREDIT_CARD' or method.id != account.payment_method_id):
+            raise RunoutError('All new Streamline purchases require the approved credit-card financing; no consignment replenishment offsets')
 
 
 def protect_report(report):
@@ -648,6 +659,13 @@ def assert_legacy_period(db,vendor_id,start_date,end_date):
     if not active(config) or vendor_id not in (config['big_vendor_id'],config['streamline_vendor_id']):return
     start=datetime.combine(start_date,time.min,BUSINESS_TIMEZONE).astimezone(timezone.utc)
     end=datetime.combine(end_date+timedelta(days=1),time.min,BUSINESS_TIMEZONE).astimezone(timezone.utc)
+    if vendor_id == config['streamline_vendor_id']:
+        cutoff = max(start, utc(datetime.fromisoformat(config['activated_at'])))
+        if db.scalar(select(ConsignmentSaleFact.id).where(
+                ConsignmentSaleFact.vendor_id_snapshot == vendor_id,
+                ConsignmentSaleFact.transacted_at >= cutoff,
+                ConsignmentSaleFact.transacted_at < end).limit(1)):
+            raise RunoutError('Post-switch Streamline sales belong to the credit-card pool, not a consignment statement')
     if any(utc(f.transacted_at)>=start for f in facts(db,config,end)):
         raise RunoutError('Post-switch Juice Head sales belong to snapshot acceptance and the card pool, not a separate consignment statement')
 

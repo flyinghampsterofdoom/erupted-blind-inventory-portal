@@ -330,7 +330,7 @@ def test_cumulative_cents_value_big_units_at_snapshot_cost(configured):
         assert sum(Decimal(r['cogs']) for r in p['rows'] if r['variation_id']=='X')==Decimal('15.77')
 
 
-def test_unrelated_products_keep_their_ordinary_financing(configured):
+def test_all_streamline_products_share_card_financing(configured):
     from app.models import VendorPaymentClassification
     with Session(configured) as db:
         po=PurchaseOrder(vendor_id=3,status='IN_TRANSIT',created_at=NOW,created_by_principal_id=1)
@@ -341,9 +341,9 @@ def test_unrelated_products_keep_their_ordinary_financing(configured):
         c=VendorPaymentClassification(vendor_id=3,payment_method_id=1,payment_category='CONSIGNMENT',
             payment_method_label_snapshot='Old consignment',is_consignment=True,effective_date=START.date(),
             is_current=False,created_by_principal_id=1)
-        assert snapshot.card_classification(db,po,c) is c
-        with pytest.raises(snapshot.RunoutError,match='separately'):
-            snapshot.assert_supplier(db,['X','NOT-JUICE'],3)
+        result=snapshot.card_classification(db,po,c)
+        assert result.payment_category=='CREDIT_CARD' and not result.is_consignment
+        snapshot.assert_supplier(db,['X','NOT-JUICE'],3)
 
 
 def test_payment_correction_preserves_accepted_quantities_and_original_costs(configured):

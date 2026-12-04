@@ -21,10 +21,14 @@ def card_id(db,role,default):
     return row.value['account_id'] if row else default
 
 def valid_accounts(db):
+    from app.services.juice_head_runout_service import configuration,streamline_credit_active
+    transition=configuration(db)
     result=[]
     for a in db.scalars(select(FundingAccount).where(FundingAccount.is_active.is_(True)).order_by(FundingAccount.id)):
         method=db.get(PaymentMethod,a.payment_method_id) if a.payment_method_id else None
         if a.account_type=='CONSIGNMENT':
+            if streamline_credit_active(transition) and a.vendor_id==transition['streamline_vendor_id']:
+                continue
             vendor=db.get(Vendor,a.vendor_id)
             if not vendor or not vendor.active or vendor.square_vendor_id not in {settings.purchasing_big_square_vendor_id,settings.purchasing_streamline_square_vendor_id}:continue
         if a.account_type=='CONSIGNMENT' or (a.account_type=='CREDIT_CARD' and method and method.is_active and method.category=='CREDIT_CARD'):
@@ -34,7 +38,18 @@ def valid_accounts(db):
 def financing_choice(db,vid,vendor_ids,categories,*,prospective=False):
     """Owner SKU choice is independent of received financing; PO records stay intact."""
     from app.services.purchasing_classification_service import ClassificationContext
-    context=ClassificationContext(db);event=context.owner_event(vid,datetime.now(timezone.utc))
+    context=ClassificationContext(db)
+    from app.services.juice_head_runout_service import streamline_credit_active
+    transition=context.streamline_transition
+    streamline=context.vendors.get(transition['streamline_vendor_id']) if transition else None
+    if prospective and streamline_credit_active(transition) and (
+            vid in transition['items'] or (streamline and streamline.square_vendor_id in vendor_ids)):
+        account=db.get(FundingAccount,transition['card_account_id'])
+        method=db.get(PaymentMethod,account.payment_method_id) if account else None
+        if not account or not account.is_active or account.account_type!='CREDIT_CARD' or not method or not method.is_active or method.category!='CREDIT_CARD':
+            return None,'Configure the approved credit card for new Streamline purchases'
+        return account,None
+    event=context.owner_event(vid,datetime.now(timezone.utc))
     if not event:return None,None
     category=event['category']
     if category=='CREDIT_CARD_POOL':
