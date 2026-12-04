@@ -87,6 +87,7 @@ def test_only_explicit_owner_workflows_assign_saved_cost_attributes():
         'app/services/v2_funding_reports_service.py',
         'app/services/purchasing_session_service.py',  # Explicit owner session cost; never global configuration.
         'app/services/consignment_report_resolution_service.py',  # Deployed, audited owner-only future cost decision.
+        'app/services/juice_head_runout_service.py',  # Explicit owner-approved Streamline activation only.
     }
 
 
@@ -118,3 +119,15 @@ def test_session_cost_assignment_is_confined_to_owner_decisions():
     source=Path('app/services/purchasing_session_service.py').read_text()
     assert 'line=_editable_line(db,session,line_id)' in source
     assert 'select(PurchasingSessionLine)' in source
+
+
+def test_snapshot_cost_assignment_is_only_in_owner_approved_activation():
+    tree=ast.parse(Path('app/services/juice_head_runout_service.py').read_text())
+    writers=[]
+    for function in (node for node in tree.body if isinstance(node,ast.FunctionDef)):
+        for node in ast.walk(function):
+            if isinstance(node,ast.Assign) and any(isinstance(target,ast.Attribute) and target.attr=='unit_cost' for target in node.targets):
+                writers.append(function)
+    assert [function.name for function in writers]==['activate']
+    assert any(isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and node.func.id=='authorize'
+        for node in ast.walk(writers[0]))
