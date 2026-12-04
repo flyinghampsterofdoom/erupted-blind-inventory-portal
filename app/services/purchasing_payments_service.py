@@ -56,12 +56,30 @@ def money(value):
 def digest(payload):return hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 
 def account_map(db):
+    from app.services.juice_head_runout_service import configuration,streamline_credit_active
+    transition=configuration(db);retired=streamline_credit_active(transition)
     result={};errors={}
     for role,vid in [('big',settings.purchasing_big_square_vendor_id),('streamline',settings.purchasing_streamline_square_vendor_id)]:
         matches=db.scalars(select(FundingAccount).join(Vendor,FundingAccount.vendor_id==Vendor.id).where(
             FundingAccount.account_type=='CONSIGNMENT',FundingAccount.is_active.is_(True),Vendor.active.is_(True),Vendor.square_vendor_id==vid)).all() if vid else []
+        if role=='streamline' and retired:
+            # The immutable pre-switch batch supplies an archive reference, not
+            # an active financing requirement. Its zero entry preserves the
+            # existing four-entry database audit contract without creating money.
+            archived_id=db.scalar(select(PurchasingPaymentBatchEntry.account_id).where(
+                PurchasingPaymentBatchEntry.batch_id==transition.get('last_pre_switch_batch_id'),
+                PurchasingPaymentBatchEntry.role=='streamline')) if transition.get('last_pre_switch_batch_id') else None
+            archived=db.get(FundingAccount,archived_id) if archived_id else None
+            if archived and archived.account_type=='CONSIGNMENT' and archived.vendor_id==transition['streamline_vendor_id']:
+                matches=[archived]
+            else:
+                matches=db.scalars(select(FundingAccount).where(
+                    FundingAccount.account_type=='CONSIGNMENT',
+                    FundingAccount.vendor_id==transition['streamline_vendor_id'])).all()
         result[role]=matches[0] if len(matches)==1 else None
-        if not result[role]:errors[role]='Configure a unique active consignment account and canonical Square vendor'
+        if not result[role]:
+            errors[role]=('The historical Streamline audit account is unavailable; retain its saved account record'
+                if role=='streamline' and retired else 'Configure a unique active consignment account and canonical Square vendor')
     from app.services.purchasing_attention_service import card_id
     for role,default in [('card1',settings.purchasing_card1_account_id),('card2',settings.purchasing_card2_account_id)]:
         aid=card_id(db,role,default)
@@ -164,10 +182,13 @@ def recommendation(db,*,actor_id,monday=None):
             if row['role']=='big':
                 row['explanation']='Ordinary weekly Big COGS plus unpaid accepted Juice Head snapshot obligations and the pending snapshot preview, valued at saved Big costs. Accept allocation before recording payment.'
             elif row['role']=='streamline':
-                row['explanation']='Ordinary Streamline consignment products only. Juice Head units are excluded and belong to the Big snapshot or combined card pool.'
+                row.update(retired=True,label='Streamline · historical activity',recommended='0.00',
+                    payment_allowed=False,status='retired' if row['account_id'] else 'blocked',
+                    unavailable=None if row['account_id'] else errors.get('streamline'),
+                    explanation='All Streamline products use credit-card financing after the cutover. Prior Streamline obligations remain in account activity; this archived row creates no new payment.')
     snapshot={'semantics':sales_finance.SEMANTICS,'detected_sale_units':basis['detected_sale_units'],'excluded':basis['excluded'],'coverage_complete':coverage_complete,'sales_start':str(start),'sales_end':str(end),'monday':str(monday),'rows':rows,'gross_card_pool':str(amounts['pool']),
         'facts':evidence,'issues':issues,'historical_limitations':basis['historical_limitations'],
-        'historical_cogs_complete':basis['historical_cogs_complete'],'merchandise_sale_units':basis['merchandise_sale_units'],'card_balances':{k:str(v) if v is not None else None for k,v in balances.items()},'juice_snapshot':snapshot_state}
+        'historical_cogs_complete':basis['historical_cogs_complete'],'merchandise_sale_units':basis['merchandise_sale_units'],'card_balances':{k:str(v) if v is not None else None for k,v in balances.items()},'juice_snapshot':snapshot_state,'streamline_retired':bool(snapshot_state),'legacy_streamline_cogs':str(amounts['streamline'])}
     # Bind payment approval to source accounting and destination accounts.
     # Optional issuer balances, names and allocation advice cannot invalidate
     # an otherwise authorized owner payment or change its entered amounts.
@@ -204,7 +225,13 @@ def save(db,*,actor_id,monday,amounts,request_key,token,corrects=None,note=''):
         accounts,_=account_map(db)
         if any(a is None for a in accounts.values()) or len({a.id for a in accounts.values()})!=4:raise ValueError('Configure all four distinct accounts before recording payments')
     db.execute(select(FundingAccount).where(FundingAccount.id.in_([a.id for a in accounts.values()])).order_by(FundingAccount.id).with_for_update().execution_options(populate_existing=True)).all()
-    if any(not a.is_active for a in accounts.values()):raise ValueError('A selected account is inactive; owner review is required')
+    from app.services import juice_head_runout_service as runout
+    retired=(latest.recommendations.get('streamline_retired',False) if latest else
+        runout.streamline_credit_active(runout.configuration(db)))
+    if retired and Decimal(actual['streamline']) != 0:
+        raise ValueError('Streamline consignment has ended; its archived Monday amount must be zero. Review any earlier payment in account activity.')
+    if any(not a.is_active for role,a in accounts.items() if not (retired and role=='streamline')):
+        raise ValueError('A selected account is inactive; owner review is required')
     if not latest:
         start_at=datetime.combine(start,time.min,BUSINESS_TIMEZONE).astimezone(timezone.utc)
         end_at=datetime.combine(end+timedelta(days=1),time.min,BUSINESS_TIMEZONE).astimezone(timezone.utc)
@@ -293,12 +320,17 @@ def consignment_inventory_values(db, *, accounts=None, as_of=None, gateway=None)
     """Presentation adapter for the shared current-assignment inventory valuation."""
     from app.services.consignment_reporting_service import inventory_value, money
     accounts=accounts if accounts is not None else account_map(db)[0]
+    from app.services.juice_head_runout_service import configuration,streamline_credit_active
+    retired=streamline_credit_active(configuration(db))
     result={}
     for role in ('big','streamline'):
         account=accounts.get(role)
         row={'value':None,'known_value':'0.00','complete':False,'items':[],'issues':[],
              'observed_at':(as_of or now()).isoformat(),'store_names':{}}
         result[role]=row
+        if role=='streamline' and retired:
+            row.update(value='0.00',complete=True,retired=True)
+            continue
         if account is None:
             row['issues'].append({'sku':'Unconfigured account','variation_id':None,'message':'Configure the active consignment account.'});continue
         view=inventory_value(db,vendor_id=account.vendor_id,gateway=gateway)

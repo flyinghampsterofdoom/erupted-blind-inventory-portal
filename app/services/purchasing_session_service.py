@@ -559,6 +559,11 @@ def set_account(db, *, session_id, supplier_id, actor_id, account_id):
         raise ValueError('Intended account is frozen after PO submission')
     account=db.get(FundingAccount,account_id) if account_id else None
     if account_id and (not account or not account.is_active):raise ValueError('Select an active intended account')
+    from app.services.juice_head_runout_service import configuration,streamline_credit_active
+    transition=configuration(db)
+    if streamline_credit_active(transition) and supplier_id==transition['streamline_vendor_id'] and (
+            account is None or account.id!=transition['card_account_id']):
+        raise ValueError('All new Streamline purchases use the approved credit card')
     prior_account_id=group.intended_account_id
     selected=[line for line in _lines(db,session) if line.supplier_id==supplier_id and not line.removed and (group.status=='CONVERTED' or not (line.decisions or {}).get('purchase_commitment'))]
     for line in selected:

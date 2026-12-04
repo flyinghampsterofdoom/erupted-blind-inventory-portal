@@ -1,4 +1,4 @@
-"""Sales financing policy: owner > Streamline > Big > combined card pool.
+"""Historical sales use the owner/vendor hierarchy; Streamline uses the card pool after its approved cutover.
 
 Square establishes sale quantities/dates. No PO, lot, receipt, stock quantity,
 card limit, or supplier selection is an eligibility or classification input.
@@ -61,6 +61,8 @@ class ClassificationContext:
                 aliases=self.by_sku[self.sku_key(m.sku)]
                 if len(aliases)==1:vid=next(iter(aliases))
             if vid:self.mappings[vid].append(m)
+        from app.services.juice_head_runout_service import configuration
+        self.streamline_transition=configuration(db)
         self.assignments=defaultdict(list)
         for a in db.scalars(select(VendorVariationAssignment)):self.assignments[a.square_variation_id].append(a)
         self.costs=defaultdict(list)
@@ -91,6 +93,26 @@ class ClassificationContext:
         return None
 
     def classify(self,vid,as_of,*,fact=None,vendor_ids=None):
+        classification=self._classify(vid,as_of,fact=fact,vendor_ids=vendor_ids)
+        from app.services.juice_head_runout_service import streamline_credit_active
+        if not streamline_credit_active(self.streamline_transition,as_of):
+            return classification
+        ids=set(vendor_ids or ()) | set(classification.square_vendor_ids)
+        authority=self.authorities.get(vid)
+        if authority:ids.update(authority.square_vendor_ids or ())
+        for mapping in self.mappings.get(vid,()):
+            if mapping.is_default_vendor:ids.add(self.vendors[mapping.vendor_id].square_vendor_id)
+        if fact is not None:
+            vendor=self.vendors.get(getattr(fact,'vendor_id_snapshot',None))
+            if vendor:ids.add(vendor.square_vendor_id)
+        streamline=self.vendors.get(self.streamline_transition['streamline_vendor_id'])
+        streamline_id=streamline.square_vendor_id if streamline else None
+        if classification.category=='STREAMLINE' or (streamline_id and streamline_id in ids):
+            return CogsClassification('CREDIT_CARD_POOL','STREAMLINE_VENDOR_CREDIT_CARD_CUTOVER',
+                tuple(sorted(x for x in ids if x)))
+        return classification
+
+    def _classify(self,vid,as_of,*,fact=None,vendor_ids=None):
         event=self.owner_event(vid,as_of)
         if event:return CogsClassification(event['category'],'OWNER_CLASSIFICATION')
         if fact is not None and getattr(fact,'attribution_source',None)=='OWNER_TRANSACTION_OVERRIDE':
@@ -152,6 +174,13 @@ def save_classification(db,*,actor_id,variation_id,category,scope,start_date,end
     if prior:
         if prior.meta['intent']!=intent:raise ValueError('Request key was already used for another change')
         return prior.meta['result']
+    if category=='STREAMLINE':
+        from app.services.juice_head_runout_service import configuration,streamline_credit_active
+        transition=configuration(db)
+        if streamline_credit_active(transition):
+            end_at=datetime.combine(end+timedelta(days=1),time.min,BUSINESS_TIMEZONE) if end else None
+            if end_at is None or utc(end_at)>utc(datetime.fromisoformat(transition['activated_at'])):
+                raise ValueError('Streamline consignment has ended; use the credit-card pool. Historical corrections must end before the cutover.')
     row=db.scalar(select(PurchasingOwnerDecision).where(PurchasingOwnerDecision.kind=='FINANCING',PurchasingOwnerDecision.subject_key==variation_id).execution_options(populate_existing=True))
     if (row.version if row else 0)!=version:raise ValueError('Classification changed; refresh and review before saving')
     context=ClassificationContext(db)
