@@ -43,7 +43,7 @@ TABLES = (
     'vendor_variation_costs', 'consignment_sale_facts', 'consignment_return_facts',
     'consignment_reports', 'consignment_report_lines', 'consignment_report_fact_links',
     'consignment_inventory_snapshots', 'consignment_sales_sync_state', 'consignment_email_deliveries',
-    'vendor_payment_settings',
+    'vendor_payment_settings', 'purchasing_owner_decisions',
 )
 
 
