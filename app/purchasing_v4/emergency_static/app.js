@@ -24,7 +24,7 @@ const issueDescriptions={
  STALE_OBSERVATION:['Stock count is stale','The stock observation is older than the approved freshness limit. Review or refresh the existing inventory source.',1],
  SOURCE_REFRESH_FAILED:['Inventory refresh failed','The source refresh did not qualify this inventory observation. Review the existing source run.',1],
  STORE_CARRYING_SCOPE_UNKNOWN:['Carrying status unverified','The evidence does not establish whether this active store carries the variation. It has not been treated as a non-carrying store.',2],
- INSUFFICIENT_CONFIRMED_AVAILABLE_DAYS:['Not enough verified in-stock history','The approved velocity profile cannot be qualified from this store’s confirmed in-stock history. Review its availability evidence; recent unit sales can still be shown.',3],
+ INSUFFICIENT_CONFIRMED_AVAILABLE_DAYS:['Not enough verified in-stock history','Too few past days have confirmed stock availability to calculate reliable Days Left for this store. Review its stock history; recorded sales totals remain available.',3],
  INCOMPLETE_CALENDAR_SALES:['Sales history incomplete','Some calendar days lack verified sales evidence. Missing days have not been counted as zero sales.',3],
  'AVAILABILITY:UNCERTAIN_BOUNDARY_MOVEMENT':['Stock history is ambiguous','Inventory movements do not establish stock availability across an entire day. Review the movement and count history at this store.',4],
  'AVAILABILITY:PHYSICAL_COUNT_BETWEEN_DAY_AND_ANCHOR':['Earlier stock levels unverified','A later physical count prevents proving stock levels for earlier days. That count has not been projected backwards.',4],
@@ -39,7 +39,7 @@ const issueDescriptions={
  UNRECONCILED_INVENTORY:['Inventory does not reconcile','Current stock and retained supply evidence do not reconcile. Review this store’s counts and receiving history.',1],
  INSUFFICIENT_VELOCITY_DATA:['Velocity unverified','The approved profile could not produce a qualified daily velocity from the retained evidence.',3],
  NO_REQUIRED_STORES:['Carrying stores unverified','No listed or stocked active stores could be established for this variation.',2],
- LISTING_DATE_UNKNOWN:['Listing date unknown','A reliable first-listed date is unavailable. No date has been invented; review the other history qualification reasons shown here.',9],
+ LISTING_DATE_UNKNOWN:['Listing date unknown','The first-listed date is unknown. Review this together with the stock-history gaps shown here.',9],
  STALE_EVALUATION:['Saved check is stale','The source freshness, check date, or approved configuration has changed. Run a new manual check before relying on this saved coverage.',-1],
 };
 function issueInfo(code){if(issueDescriptions[code]){const [label,explanation,priority]=issueDescriptions[code];return {label,explanation,priority};}

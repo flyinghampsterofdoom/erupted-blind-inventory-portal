@@ -44,7 +44,7 @@ assert.match(await problem.locator('.status-cell').innerText(),/Emergency at And
 assert.match(await problem.locator('.status-cell').innerText(),/HWY 99: not enough verified in-stock history/);
 assert.doesNotMatch(await problem.locator('.status-cell').innerText(),/Data issue/);
 await problem.locator('.status-details').click();
-assert.match(await page.locator('.detail').innerText(),/approved velocity profile/);
+assert.match(await page.locator('.detail').innerText(),/Too few past days/);
 assert.match(await page.locator('.detail').innerText(),/HWY 99/);
 assert.doesNotMatch(await page.locator('.detail').innerText(),/INSUFFICIENT_CONFIRMED_AVAILABLE_DAYS/);
 await mkdir(artifacts,{recursive:true});await page.screenshot({path:artifacts+'/coverage-details.png'});
