@@ -3,9 +3,10 @@ import json
 from sqlalchemy import text
 from . import controls
 from .emergency_store import require_tables
+from .emergency import ALGORITHM_VERSION
 
 SORTS = {'product':"lower(payload->>'product')",'sku':"payload->>'sku'",'vendor':"payload->>'vendor'",
-         'qoh':"(payload->>'qoh')::numeric",'daily':"(payload->>'daily')::numeric",
+         'qoh':"coalesce((payload->>'effective_qoh')::numeric,(payload->>'qoh')::numeric)",'daily':"(payload->>'daily')::numeric",
          'days':"(payload->>'days')::numeric",'pending_po':"(payload->>'pending_po')::numeric",
          'status':"payload->>'status'"}
 SORTS.update({str(n):"(payload->'movement'->>'"+str(n)+"')::numeric" for n in (14,28,42,56)})
@@ -44,7 +45,9 @@ def page(connection, *, search='', vendor='', store='', status='active', sort='u
     search=search.strip()
     config=controls.approved_configuration(connection)
     saved=connection.scalar(text("SELECT evidence->>'configuration_digest' FROM purchasing_v4.emergency_run WHERE id=1"))
-    changed=config is None or saved != config.content_digest
+    saved_algorithm=connection.scalar(text("SELECT evidence->>'algorithm_version' FROM purchasing_v4.emergency_run WHERE id=1"))
+    calculation_changed=saved_algorithm!=ALGORITHM_VERSION
+    changed=config is None or saved != config.content_digest or calculation_changed
     params=dict(search=search,vendor=vendor,store=store,offset=offset,limit=limit,configuration_changed=changed)
     exact=False
     if search:
@@ -87,7 +90,7 @@ def page(connection, *, search='', vendor='', store='', status='active', sort='u
                    expires_at=raw['expires_at'].isoformat() if raw['expires_at'] else None,
                    product_version=raw['product_version'],ignore_version=raw['ignore_version'],stale=raw['stale'])
         if raw['stale']:
-            row['issues']=sorted(set(row['issues']+['STALE_EVALUATION']))
+            row['issues']=sorted(set(row['issues']+['STALE_EVALUATION']+(['CALCULATION_CHANGED'] if calculation_changed else [])))
         if raw['excluded']:
             row['status']='No Longer Ordered'
         elif raw['ignored']:
@@ -96,7 +99,7 @@ def page(connection, *, search='', vendor='', store='', status='active', sort='u
             row['status']='Insufficient Data'
         row['active_emergency']=row['emergency'] and not(raw['excluded'] or raw['ignored'] or raw['stale'])
         rows.append(row)
-    return dict(rows=rows,total=total,offset=offset,limit=limit,identifier_match=bool(exact),
+    return dict(rows=rows,total=total,offset=offset,limit=limit,calculation_changed=calculation_changed,identifier_match=bool(exact),
                 ambiguous_identifier=bool(exact and connection.scalar(text(BASE+"""SELECT count(*)>1 FROM effective
                   WHERE payload->>'sku'=:search OR payload->'barcodes' ? :search"""),params)))
 

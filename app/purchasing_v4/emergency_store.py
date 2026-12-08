@@ -6,7 +6,7 @@ from uuid import uuid4
 from sqlalchemy import text
 from . import controls
 from .isolation import require_isolated, require_isolated_url, readonly_snapshot
-from .emergency import carrying_scope, evaluate_product
+from .emergency import carrying_scope, evaluate_product, ALGORITHM_VERSION
 from .calculation_source import load_snapshot
 from .policy_projection import project_rows
 
@@ -143,7 +143,7 @@ def compute(connection, *, source_namespace, as_of, progress=lambda done,total: 
             if set(stores) != {r.store_id for r in rows}:
                 result = dict(meta, qoh=None,daily=None,days=None,pending_po=None,
                               movement={str(n):None for n in (14,28,42,56)},stores=[],emergency=False,
-                              critical=False,status='Insufficient Data',issues=['MISSING_REQUIRED_STORE_INPUT'],no_reorder=False)
+                              critical=False,status='Verify store inputs',action='Verify missing store inputs',algorithm_version=ALGORITHM_VERSION,issues=['MISSING_REQUIRED_STORE_INPUT'],no_reorder=False)
             else:
                 result = evaluate_product(rows,config,as_of=as_of,metadata=meta,required=scope,
                                           store_names={sid:s['name'] for sid,s in stores.items()})
@@ -153,7 +153,7 @@ def compute(connection, *, source_namespace, as_of, progress=lambda done,total: 
         if not p['variation_id']:
             results.append(dict({k:p[k] for k in ('key','variation_id','square_variation_id','product','variant','sku','vendor','vendor_id','barcodes')},
                 qoh=None,daily=None,days=None,pending_po=None,movement={str(n):None for n in (14,28,42,56)},
-                stores=[],emergency=False,critical=False,status='Insufficient Data',
+                stores=[],emergency=False,critical=False,status='Resolve product identity',action='Resolve the product identifier in V4',algorithm_version=ALGORITHM_VERSION,
                 issues=['UNRESOLVED_VARIATION_IDENTIFIER'],no_reorder=False))
     return results, dict(configuration_digest=config.content_digest,as_of=as_of.isoformat(),
         max_source_age_seconds=age.total_seconds(),oldest_inventory=min(observed).isoformat() if observed else None,
@@ -201,6 +201,7 @@ def run(engine, *, source_namespace, trigger='MANUAL', actor_id=None, evaluator=
                               dict(done=done,total=total,rid=run_id))
             with readonly_snapshot(engine) as c:
                 rows,evidence = evaluator(c,source_namespace=source_namespace,as_of=started,progress=progress)
+            evidence=dict(evidence,algorithm_version=ALGORITHM_VERSION)
             with engine.begin() as c:
                 # Recheck numerical settings. Current eligibility/ignore are also overlaid at read time.
                 config = controls.approved_configuration(c)

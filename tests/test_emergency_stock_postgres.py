@@ -416,3 +416,14 @@ def test_completion_between_status_read_and_lock_probe_is_not_an_interruption(pr
         assert stock.status(e)['status']=='SUCCEEDED'
     finally:
         event.remove(e,'before_cursor_execute',completed)
+
+
+def test_old_calculation_results_require_new_manual_check(prepared):
+    e,_,_=prepared;publish(prepared)
+    with e.begin() as c:
+        c.execute(text("UPDATE purchasing_v4.emergency_run SET evidence=evidence-'algorithm_version'"))
+        result=read.page(c,status='all')
+        assert result['calculation_changed']
+        assert result['rows'] and all(r['stale'] for r in result['rows'])
+        assert all('CALCULATION_CHANGED' in r['issues'] for r in result['rows'])
+        assert read.page(c)['total']==0

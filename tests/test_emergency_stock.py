@@ -1,4 +1,4 @@
-"""Closed V1 mathematical contracts using the existing V4 qualified estimator."""
+"""Emergency-only operational coverage contracts; source quantities remain unchanged."""
 from dataclasses import replace
 from datetime import timedelta
 from fractions import Fraction
@@ -50,42 +50,121 @@ def test_manual_par_level_uses_same_estimator_without_changing_policy():
     assert a.manual==ManualRule('manual',3,20)
 
 
-@pytest.mark.parametrize('missing',['hand','velocity'])
-def test_unknown_required_store_invalidates_company_coverage_but_keeps_other_store_emergency(missing):
-    a=source(hand=2);b=source(store='2')
-    if missing=='hand':
-        b=replace(b,on_hand=QuantityEvidence(EvidenceState.UNKNOWN,None,'fixture','MISSING'))
-    else:
-        b=replace(b,history=b.history[:-1])
-    result=evaluate(a,b)
-    assert result['days'] is None and result['issues']
-    assert result['emergency'] and result['stores'][0]['days']==1
-    if missing=='hand':
-        assert result['qoh'] is None
+
+def test_missing_stock_keeps_partial_coverage_and_available_demand():
+    missing=replace(source(store='2'),on_hand=QuantityEvidence(EvidenceState.UNKNOWN,None,'fixture','MISSING'))
+    result=evaluate(source(hand=2),missing)
+    assert result['days']==1 and result['daily']==4
+    assert result['coverage_daily']==2 and result['coverage_qoh']==2
+    assert result['qoh']==2 and not result['qoh_complete']
+    assert result['stores'][1]['effective_qoh'] is None
+    assert result['stores'][1]['action']=='Count or verify stock at this store'
+    assert 'PARTIAL_COMPANY_COVERAGE' in result['issues']
 
 
-def test_negative_any_required_store_invalidates_company_even_if_aggregate_is_positive():
-    result=evaluate(source(hand=-1),source(hand=100,store='2'))
-    assert result['qoh']==99 and result['days'] is None
+def test_negative_stock_is_clamped_per_store_without_mutating_recorded_quantity():
+    negative=source(hand=-1)
+    result=evaluate(negative,source(hand=100,store='2'))
+    assert result['qoh']==99 and result['effective_qoh']==100 and result['days']==25
     assert 'NEGATIVE_QOH' in result['issues']
-    assert result['stores'][0]['days'] is None
-    assert result['status']=='Inventory Data Issue'
+    assert result['stores'][0]['qoh']==-1
+    assert result['stores'][0]['effective_qoh']==0 and result['stores'][0]['days']==0
+    assert result['stores'][0]['status']=='Out of stock'
+    assert result['emergency'] and result['critical']
+    assert negative.on_hand.value==-1
 
 
-def test_noncarrying_store_is_not_missing_and_unknown_membership_is_not_noncarrying():
+def test_noncarrying_and_unknown_carrying_are_distinct():
     absent=replace(source(store='2'),on_hand=QuantityEvidence(EvidenceState.UNKNOWN,None,'fixture','NO_OBSERVATION'))
     result=evaluate(source(hand=2),absent,required={'1':True,'2':False})
     assert result['days']==1 and not result['issues']
     uncertain=evaluate(source(hand=2),absent,required={'1':True,'2':None})
-    assert uncertain['days'] is None and 'STORE_CARRYING_SCOPE_UNKNOWN' in uncertain['issues']
+    assert uncertain['days']==1 and 'STORE_CARRYING_SCOPE_UNKNOWN' in uncertain['issues']
+    unknown=evaluate(source(hand=0),required={'1':None})
+    assert not unknown['emergency'] and unknown['days'] is None
+    assert unknown['action']=='Confirm store listings'
 
 
-def test_qualified_zero_velocity_contributes_zero_without_becoming_missing():
-    result=evaluate(source(sold=0),source(hand=2,store='2'))
+def test_recorded_zero_sales_are_not_replaced_by_estimates():
+    result=evaluate(source(sold=0,manual=True),source(hand=2,store='2'))
     assert result['daily']==2 and result['days']==6
-    assert result['stores'][0]['status']=='No Observed Sales'
+    assert result['stores'][0]['daily']==0
+    assert result['stores'][0]['velocity_basis']['method']=='calendar_sales'
     zero=evaluate(source(hand=0,sold=0))
-    assert zero['days'] is None and zero['daily']==0 and not zero['emergency']
+    assert zero['days']==0 and zero['daily']==0 and zero['emergency']
+    assert evaluate(source(hand=10,sold=0))['status']=='No Observed Sales'
+
+
+def test_sales_do_not_require_proven_stock_history():
+    a=source()
+    a=replace(a,history=tuple(replace(d,availability=Availability.UNKNOWN) for d in a.history))
+    result=evaluate(a)
+    assert result['daily']==2 and result['days']==5
+    assert result['velocity_basis']['confidence']=='observed'
+
+
+def test_missing_sales_days_use_known_days_denominator():
+    a=source()
+    result=evaluate(replace(a,history=a.history[:5]))
+    assert result['daily']==2 and result['days']==5
+    basis=result['stores'][0]['velocity_basis']
+    assert basis['sample_days']==5 and basis['missing_days']==51
+    assert basis['method']=='limited_sales'
+    assert 'LIMITED_SALES_HISTORY' in result['issues']
+
+
+def test_no_sales_history_uses_explicit_par_then_level_estimate():
+    a=replace(source(manual=True),history=())
+    result=evaluate(a)
+    assert result['daily']==3/28
+    assert result['stores'][0]['velocity_basis']['method']=='manual_par'
+    assert result['velocity_basis']['confidence']=='estimated'
+    level=evaluate(replace(a,manual=ManualRule('manual',0,20)))
+    assert level['daily']==20/56
+    assert level['stores'][0]['velocity_basis']['method']=='manual_level'
+    assert a.manual==ManualRule('manual',3,20)
+
+
+def test_peer_estimate_uses_median_positive_observed_same_variation_rates():
+    a=replace(source(),history=())
+    result=evaluate(a,source(sold=4,store='2'),source(sold=8,store='3'))
+    store=result['stores'][0]
+    assert store['daily']==6 and store['days']==10/6
+    assert store['velocity_basis']['method']=='peer_stores'
+    assert store['velocity_basis']['peer_store_ids']==['2','3']
+    assert 'PEER_STORE_VELOCITY_ESTIMATE' in store['issues']
+
+
+def test_inferred_peers_are_never_recursively_used():
+    a=replace(source(),history=())
+    b=replace(source(store='2',manual=True),history=())
+    result=evaluate(a,b)
+    assert result['stores'][0]['daily'] is None
+    assert result['stores'][0]['action']=='Review PAR/LEVEL to establish a demand baseline'
+    assert result['stores'][1]['daily']==3/28
+
+
+def test_stock_only_still_returns_an_action_and_recognizes_stockout():
+    a=replace(source(),history=())
+    result=evaluate(a)
+    assert result['daily'] is None and result['days'] is None
+    assert result['status']=='Set demand baseline'
+    empty=evaluate(replace(a,on_hand=known(0)))
+    assert empty['days']==0 and empty['emergency']
+    assert empty['stores'][0]['action']=='Review replenishment: out of stock'
+
+
+def test_supplier_warnings_do_not_block_coverage():
+    result=evaluate(replace(source(),identity_issues=('UNRESOLVED_OWNER_DEFAULT_SUPPLIER',)))
+    assert result['days']==5 and result['emergency']
+    assert 'UNRESOLVED_OWNER_DEFAULT_SUPPLIER' in result['issues']
+
+
+def test_mixed_variations_and_duplicate_stores_are_rejected():
+    with pytest.raises(ValueError):
+        evaluate(source(),source())
+    with pytest.raises(ValueError):
+        evaluate(source(),replace(source(store='2'),variation_id=str(uuid4())))
 
 
 def test_movement_is_actual_overlapping_corrected_sales_not_velocity_average():
@@ -132,3 +211,20 @@ def test_pending_po_reuses_current_production_partial_receipt_projection():
     values,reason,refs=incoming_quantity(rows,'fixture')
     assert not reason and sum(values.values())==20
     assert values[1]==0 and values[2]==20
+
+
+def test_future_sales_observations_do_not_enter_the_rate():
+    a=source()
+    future=replace(a.history[0],sales=replace(known(200),observed_at=ASOF+timedelta(days=1)))
+    result=evaluate(replace(a,history=(future,)+a.history[1:]))
+    assert result['daily']==2
+    assert result['stores'][0]['velocity_basis']['sample_days']==55
+    assert result['stores'][0]['velocity_basis']['method']=='limited_sales'
+
+
+def test_short_listing_history_is_marked_limited_even_when_complete():
+    a=replace(source(),eligible_from=CUTOFF-timedelta(days=5))
+    result=evaluate(a)
+    assert result['daily']==2
+    assert result['stores'][0]['velocity_basis']['sample_days']==5
+    assert result['velocity_basis']['confidence']=='limited'
