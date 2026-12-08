@@ -105,6 +105,8 @@ def evaluate_store(row, configuration, *, as_of, required, name, observed=None, 
             warnings.append(row.on_hand.reason or 'INVENTORY_UNAVAILABLE')
         elif reported < 0:
             warnings.append('NEGATIVE_QOH')
+        if 'UNRESOLVED_CATEGORY_OVERRIDE_SCOPE' in row.policy_issues:
+            warnings.append('UNRESOLVED_CATEGORY_OVERRIDE_SCOPE')
         if not row.supply.coherent_with_on_hand:
             warnings.extend(row.supply.coherence_reasons or ('UNRECONCILED_INVENTORY',))
         # No cross-store or policy inference for a store not established as carrying.
@@ -186,10 +188,10 @@ def evaluate_product(rows, configuration, *, as_of, metadata, required, store_na
     windows = {str(n):sum(s['movement'][str(n)] for s in needed)
                if needed and all(s['required'] is True and s['movement'][str(n)] is not None for s in needed) else None for n in WINDOWS}
     pending = sum(s['pending_po'] for s in stores) if stores and all(s['pending_po'] is not None for s in stores) else None
-    status = ('Emergency' if emergency else 'Confirm carrying stores' if not confirmed
+    status = ('Not carried' if not needed else 'Emergency' if emergency else 'Confirm carrying stores' if not confirmed
               else 'Verify stock' if not quantity_known else 'No Observed Sales' if velocity==0
               else 'Set demand baseline' if velocity is None else 'Estimated coverage' if not complete else 'Adequate')
-    action = ('Review replenishment at flagged stores' if emergency else
+    action = ('No monitoring needed' if not needed else 'Review replenishment at flagged stores' if emergency else
               'Confirm store listings' if not confirmed else 'Count or verify stock' if not quantity_known else
               'Review PAR/LEVEL to establish demand' if velocity is None else
               'Review demand: no sales recorded' if velocity==0 else 'Monitor stock')

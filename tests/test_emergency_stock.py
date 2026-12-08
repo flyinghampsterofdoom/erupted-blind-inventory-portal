@@ -228,3 +228,14 @@ def test_short_listing_history_is_marked_limited_even_when_complete():
     assert result['daily']==2
     assert result['stores'][0]['velocity_basis']['sample_days']==5
     assert result['velocity_basis']['confidence']=='limited'
+
+def test_confirmed_noncarrying_stores_require_no_missing_evidence_action():
+    result=evaluate(source(hand=0,sold=0),required={'1':False})
+    assert result['status']=='Not carried' and result['action']=='No monitoring needed'
+    assert not result['issues'] and not result['emergency']
+
+
+def test_unresolved_category_scope_remains_a_warning_without_blocking_sales():
+    result=evaluate(replace(source(),policy_issues=('UNRESOLVED_CATEGORY_OVERRIDE_SCOPE',)))
+    assert result['days']==5 and result['emergency']
+    assert 'UNRESOLVED_CATEGORY_OVERRIDE_SCOPE' in result['issues']
