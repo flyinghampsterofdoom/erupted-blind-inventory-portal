@@ -8,6 +8,14 @@ const root=resolve('app/purchasing_v4/emergency_static'),api='/api/purchasing-v4
 const assets=JSON.parse(await readFile('app/purchasing_v4/worksheet_static/assets.json','utf8'));
 const names=['Sample Mint','Sample Blueberry','Sample Watermelon','Sample Peach','Sample Tobacco','Sample Grape'];
 let records=Array.from({length:1322},(_,i)=>{const emergency=i%5!==4,key='sample-'+i;const stores=[2,4,6,9].map((sid,n)=>({store_id:String(sid),name:['Andresen','HWY 99','Longview','SR 503'][n],required:true,qoh:n===0?1:27,movement:{14:14+n,28:28+n,42:42+n,56:56+n},daily:1,days:n===0&&emergency?1:27,pending_po:n===0?12:0,emergency:n===0&&emergency,critical:n===0&&emergency,status:n===0&&emergency?'Emergency':'Adequate',issues:[],observed_at:new Date().toISOString()}));return {key,variation_id:key,square_variation_id:key,product:names[i%names.length],variant:'Synthetic test variant '+String(i+1).padStart(4,'0'),sku:i===1||i===2?'DUPLICATE':'SKU'+String(i+1).padStart(5,'0'),vendor:i%2?'Sample Vendor B':'Sample Vendor A',vendor_id:i%2?'B':'A',barcodes:[String(i+1).padStart(6,'0')],qoh:82,movement:{14:61,28:117,42:174,56:230},daily:4,days:i===0?20.5:emergency?5:20.5,pending_po:12,status:emergency?'Emergency':'Adequate',issues:[],stores,emergency,active_emergency:emergency,critical:emergency,ignored:false,no_reorder:false,product_version:0,ignore_version:0,urgency_days:1};});
+
+records[1].issues=['INSUFFICIENT_CONFIRMED_AVAILABLE_DAYS','LISTING_DATE_UNKNOWN'];records[1].days=null;records[1].daily=null;
+Object.assign(records[1].stores[1],{issues:records[1].issues,status:'Insufficient Data',daily:null,days:null});
+records[2].issues=['NEGATIVE_QOH'];records[2].days=null;records[2].qoh=53;
+Object.assign(records[2].stores[2],{issues:['NEGATIVE_QOH'],status:'Inventory Data Issue',qoh:-2,days:null});
+records[3].issues=['STORE_CARRYING_SCOPE_UNKNOWN','UNCLASSIFIED_<img src=x onerror=alert(1)>'];records[3].days=null;records[3].daily=null;records[3].qoh=55;
+Object.assign(records[3].stores[3],{required:null,qoh:0,issues:records[3].issues,status:'Insufficient Data',days:null});
+
 let preferences={version:0,value:{}},lastQuery,lastIgnore;
 const browser=await chromium.launch({executablePath:process.argv[3],headless:true,timeout:15000,args:['--single-process','--in-process-gpu','--no-zygote','--disable-gpu','--disable-crash-reporter','--no-sandbox']});
 try{
@@ -21,7 +29,7 @@ if(path.startsWith('/worksheet-assets/'))return route.fulfill({contentType:'text
 let body;
 if(path===api+'/preferences'){if(request.method()==='POST'){preferences={version:preferences.version+1,value:request.postDataJSON().value};}body=preferences;}
 else if(path===api+'/status'){body={status:'SUCCEEDED',last_success:new Date().toISOString(),published_id:'synthetic-browser-fixture',error:null,evidence:{oldest_inventory:new Date().toISOString()}};}
-else if(path===api+'/rows'){lastQuery=Object.fromEntries(url.searchParams);const q=url.searchParams;let filtered=records;const term=q.get('search')??'',exact=records.filter(r=>r.sku===term||r.barcodes.includes(term));if(term)filtered=exact.length?exact:filtered.filter(r=>(r.product+' '+r.variant).toLowerCase().includes(term.toLowerCase()));if(q.get('vendor'))filtered=filtered.filter(r=>r.vendor_id===q.get('vendor'));if(q.get('store_id'))filtered=filtered.filter(r=>r.stores.some(s=>s.store_id===q.get('store_id')&&(q.get('status')!=='active'||s.emergency)));if(q.get('status')==='active')filtered=filtered.filter(r=>r.emergency&&!r.ignored&&!r.no_reorder);if(q.get('status')==='ignored')filtered=filtered.filter(r=>r.ignored);if(q.get('status')==='no_reorder')filtered=filtered.filter(r=>r.no_reorder);if(q.get('status')==='issues')filtered=[];const offset=Number(q.get('offset')??0);body={rows:filtered.slice(offset,offset+100).map(r=>({...r,active_emergency:r.emergency&&!r.ignored&&!r.no_reorder,status:r.no_reorder?'No Longer Ordered':r.ignored?'Ignored':r.status})),total:filtered.length,identifier_match:exact.length>0,ambiguous_identifier:exact.length>1,vendors:[{id:'A',name:'Sample Vendor A'},{id:'B',name:'Sample Vendor B'}],stores:[{id:2,name:'Andresen'},{id:4,name:'HWY 99'},{id:6,name:'Longview'},{id:9,name:'SR 503'}],can_change_purchasing:true};}
+else if(path===api+'/rows'){lastQuery=Object.fromEntries(url.searchParams);const q=url.searchParams;let filtered=records;const term=q.get('search')??'',exact=records.filter(r=>r.sku===term||r.barcodes.includes(term));if(term)filtered=exact.length?exact:filtered.filter(r=>(r.product+' '+r.variant).toLowerCase().includes(term.toLowerCase()));if(q.get('vendor'))filtered=filtered.filter(r=>r.vendor_id===q.get('vendor'));if(q.get('store_id'))filtered=filtered.filter(r=>r.stores.some(s=>s.store_id===q.get('store_id')&&(q.get('status')!=='active'||s.emergency)));if(q.get('status')==='active')filtered=filtered.filter(r=>r.emergency&&!r.ignored&&!r.no_reorder&&!r.stale);if(q.get('status')==='ignored')filtered=filtered.filter(r=>r.ignored);if(q.get('status')==='no_reorder')filtered=filtered.filter(r=>r.no_reorder);if(q.get('status')==='issues')filtered=[];const offset=Number(q.get('offset')??0);body={rows:filtered.slice(offset,offset+100).map(r=>({...r,active_emergency:r.emergency&&!r.ignored&&!r.no_reorder&&!r.stale,issues:r.stale?[...r.issues,'STALE_EVALUATION']:r.issues,status:r.no_reorder?'No Longer Ordered':r.ignored?'Ignored':r.stale?'Insufficient Data':r.status})),total:filtered.length,identifier_match:exact.length>0,ambiguous_identifier:exact.length>1,vendors:[{id:'A',name:'Sample Vendor A'},{id:'B',name:'Sample Vendor B'}],stores:[{id:2,name:'Andresen'},{id:4,name:'HWY 99'},{id:6,name:'Longview'},{id:9,name:'SR 503'}],can_change_purchasing:true};}
 else if(path===api+'/ignore'){lastIgnore=request.postDataJSON();for(const item of lastIgnore.items){const r=records.find(r=>r.variation_id===item.variation_id);r.ignored=lastIgnore.mode!=='RESTORE';r.ignore_version++;r.expires_at=lastIgnore.expires_on?lastIgnore.expires_on+'T08:00:00Z':null;}body={changed:lastIgnore.items.length};}
 else if(path===api+'/purchasing-status'){const command=request.postDataJSON();for(const item of command.items){const r=records.find(r=>r.variation_id===item.variation_id);r.no_reorder=command.no_reorder;r.product_version++;}body={saved:true};}
 else throw Error('Unexpected browser network request: '+path);
@@ -30,6 +38,29 @@ const began=performance.now();await page.goto('http://127.0.0.1:55486/purchasing
 await page.locator('[data-select]').first().waitFor();const firstPaintMs=performance.now()-began;
 assert.equal(await page.locator('#head th').count(),14);assert((await page.locator('#head .product').boundingBox()).width>=160);assert.equal(await page.locator('[data-select]').count(),100);
 assert.match(await page.locator('#count').innerText(),/of 1058 products/);
+
+const problem=page.locator('#rows > tr:has([data-select="sample-1"])');
+assert.match(await problem.locator('.status-cell').innerText(),/Emergency at Andresen/);
+assert.match(await problem.locator('.status-cell').innerText(),/HWY 99: not enough verified in-stock history/);
+assert.doesNotMatch(await problem.locator('.status-cell').innerText(),/Data issue/);
+await problem.locator('.status-details').click();
+assert.match(await page.locator('.detail').innerText(),/approved velocity profile/);
+assert.match(await page.locator('.detail').innerText(),/HWY 99/);
+assert.doesNotMatch(await page.locator('.detail').innerText(),/INSUFFICIENT_CONFIRMED_AVAILABLE_DAYS/);
+await mkdir(artifacts,{recursive:true});await page.screenshot({path:artifacts+'/coverage-details.png'});
+await problem.locator('.status-details').click();
+const negative=page.locator('#rows > tr:has([data-select="sample-2"])');
+assert.match(await negative.locator('.status-cell').innerText(),/Longview: -2 units recorded/);
+await negative.locator('.status-details').click();
+assert.match(await page.locator('.detail').innerText(),/Reconcile this store/);
+await negative.locator('.status-details').click();
+const unknown=page.locator('#rows > tr:has([data-select="sample-3"])');
+assert.match(await unknown.locator('.status-cell').innerText(),/SR 503: carrying status unverified/);
+await unknown.locator('.status-details').click();
+assert.equal(await page.locator('.detail img').count(),0);
+assert.match(await page.locator('.detail').innerText(),/UNCLASSIFIED_<img/);
+await unknown.locator('.status-details').click();
+
 await page.locator('[data-expand]').first().click();assert.match(await page.locator('.detail').innerText(),/Andresen/);assert.match(await page.locator('.detail').innerText(),/20/);
 assert.equal(await page.locator('#rows > tr').first().locator('td').nth(3).innerText(),'82');
 await page.locator('[data-expand]').first().click();
@@ -47,8 +78,15 @@ await page.locator('#next').click();await page.waitForFunction(()=>document.quer
 await page.locator('[data-sort="qoh"]').click();await page.waitForTimeout(150);assert.equal(lastQuery.sort,'qoh');
 await page.setViewportSize({width:390,height:844});await page.waitForTimeout(100);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
 await page.screenshot({path:artifacts+'/mobile.png'});
+
+records[0].stale=true;await page.locator('#status').selectOption('all');
+await page.waitForFunction(()=>document.querySelector('[data-select="sample-0"]')?.closest('tr').querySelector('.status-cell').textContent.includes('Saved check is stale'));
+const staleRow=page.locator('#rows > tr:has([data-select="sample-0"])');
+assert.doesNotMatch(await staleRow.locator('.status-cell').innerText(),/Emergency at/);
+assert.match(await staleRow.locator('.status-cell').innerText(),/saved check is stale/);
+
 assert.deepEqual(errors,[]);
-await writeFile(artifacts+'/browser.json',JSON.stringify({synthetic:true,catalogProducts:1322,renderedRows:100,firstPaintMs:Math.round(firstPaintMs),checks:['14 columns','bounded rows','company totals preserved under store filter','exact ambiguous identifier','intersecting filters','temporary expiry','bulk restoration','100-product cap','sorting','mobile overflow'],pageErrors:errors},null,2));
+await writeFile(artifacts+'/browser.json',JSON.stringify({synthetic:true,catalogProducts:1322,renderedRows:100,firstPaintMs:Math.round(firstPaintMs),checks:['store-specific history explanations','negative stock and next step','unknown carrying scope','unknown-code HTML escaping','stale check never shown as a current emergency','14 columns','bounded rows','company totals preserved under store filter','exact ambiguous identifier','intersecting filters','temporary expiry','bulk restoration','100-product cap','sorting','mobile overflow'],pageErrors:errors},null,2));
 console.log(JSON.stringify({browser:'PASS',firstPaintMs:Math.round(firstPaintMs),catalogProducts:1322,renderedRows:100,pageErrors:errors}));
 await context.close();
 }finally{await browser.close();}
