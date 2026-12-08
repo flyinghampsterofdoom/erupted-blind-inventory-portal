@@ -471,7 +471,18 @@ def test_lead_designation_rotates_deterministically_within_period(scheduling_db)
         assert len({row.shift_date for row in leads}) == 3
 
 
-def test_far_future_lead_designation_uses_already_planned_context(scheduling_db):
+def test_far_future_lead_designation_uses_already_planned_context(scheduling_db, monkeypatch):
+    # The December drafts must remain future plans as the real calendar advances.
+    from zoneinfo import ZoneInfo
+    from app.services import v2_scheduling_policy_service as policy_service
+    instant = datetime(2026, 9, 30, 12, tzinfo=ZoneInfo('America/Los_Angeles'))
+
+    class PlanningClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant.astimezone(tz) if tz else instant.replace(tzinfo=None)
+
+    monkeypatch.setattr(policy_service, 'datetime', PlanningClock)
     Session, manager, ids, _engine = scheduling_db
     with Session() as db:
         for employee_id in (ids['alex'], ids['blair']):
