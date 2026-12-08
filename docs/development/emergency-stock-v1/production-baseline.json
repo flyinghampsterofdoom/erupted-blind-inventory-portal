@@ -1,0 +1,67 @@
+{
+  "verified_date_pacific": "2026-12-07",
+  "read_only": true,
+  "production_changes": false,
+  "web": {
+    "revision": "7ef0c8cd0fa17094194b22110596a4da2fb61a95",
+    "source_tree_sha256": "31642fea24f40208e70bcbf56d3af20b47ce5d36effefe97ae86a2e3c3812a8d",
+    "signed_runtime": "VERIFIED",
+    "public_schema": "20261120_0058",
+    "private_v4_schema": "p4_0003",
+    "owner_workspace_enabled": true,
+    "owner_calculation_enabled": true,
+    "receiving_enabled": true,
+    "owner_principal_id": 6
+  },
+  "velocity": {
+    "status": "OWNER_APPROVED",
+    "control_version": 1,
+    "approved_control_updated_at": "2026-10-30T01:54:36.045664Z",
+    "forecast_method": "calendar_average",
+    "lookback_days": 126,
+    "recent_days": 28,
+    "minimum_available_days": 14,
+    "reliability_depth_multiple": "2",
+    "stockout_kind": "confirmed_only",
+    "recent_influence": "0",
+    "increasing_sensitivity": "0",
+    "decreasing_sensitivity": "0",
+    "negative_inventory": "abstain_on_negative",
+    "max_source_age_seconds": 129600,
+    "category_overrides": [],
+    "approval_required": false,
+    "configuration_changed": false
+  },
+  "collector": {
+    "service_id": "crn-dbhnbegu01pc73botgf0",
+    "revision": "4e5cc81771bea24d3d76c5ad1567a3731c7fa1af",
+    "schedule_utc": "0 12 * * *",
+    "active": true,
+    "latest_daily_status": "PARTIAL",
+    "latest_provider_outcome": "unsuccessful",
+    "observed_completed_at": "2026-12-07T12:03:10.671713Z",
+    "proposed_monitor_schedule_utc": "15 12 * * *",
+    "monitor_created": false,
+    "monitor_activated": false
+  },
+  "evidence": {
+    "catalog_variations": 1322,
+    "active_stores": 4,
+    "expected_inventory_pairs": 5288,
+    "observed_inventory_pairs": 5280,
+    "missing_inventory_pairs": 8,
+    "negative_observations": 15,
+    "inventory_observed_at": "2026-12-08T00:26:21.020375Z",
+    "sales_and_movement_through": "2026-12-07T13:18:02.934540Z",
+    "sales_verified_at": "2026-12-07T13:18:10.389545Z",
+    "movement_verified_through": "2026-12-07T13:18:15.883346Z",
+    "interpretation": "Pair qualification remains authoritative. Unproved scope, negative QOH, or missing evidence is a visible data issue; non-carrying stores are not missing pairs."
+  },
+  "development": {
+    "session": "AVA-ERUPTED-EMERGENCY-STOCK-20261207",
+    "registered_scaffold_revision": "aca373df2669d68f248dc1a51d8c881a52dd8d46",
+    "production_ahead_commits": 33,
+    "release_boundary": "Apply focused feature delta to the then-current verified production source using the existing release procedure. Do not deploy the older scaffold branch as the complete application.",
+    "receiving_supply": "Exact current production adapter retained (blob cd62f66e98a350f3bbc774eca9de8cb43651f40a), including accepted partial receipt remainder correction."
+  }
+}

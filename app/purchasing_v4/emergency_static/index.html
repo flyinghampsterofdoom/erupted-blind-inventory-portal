@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Emergency Stock · Erupted</title><link rel="stylesheet" href="/worksheet-assets/{{V4CSS}}">
+<link rel="stylesheet" href="/api/purchasing-v4/emergency-stock/assets/style.css"></head>
+<body><main id="emergency-stock">
+<header class="top"><div><strong>ERUPTED</strong><span>Emergency Stock</span></div>
+<nav><a href="/purchasing-v4">Purchasing worksheet</a><a href="/purchasing-v4/policies">Purchasing controls</a></nav></header>
+<div class="emergency-content">
+<div class="emergency-heading"><div><h1>Emergency Stock</h1><p>Company inventory and recent sales · individual units</p></div>
+<button id="run" class="primary">Run Emergency Stock Check</button></div>
+<div id="execution" role="status" aria-live="polite">Loading execution status…</div>
+<progress id="progress" hidden aria-label="Products evaluated"></progress>
+<p id="error" role="alert"></p>
+<div class="emergency-toolbar">
+<label>Search<input id="search" type="search" placeholder="Product, exact SKU or barcode" maxlength="200"></label>
+<label>Vendor<select id="vendor"><option value="">All vendors</option></select></label>
+<label>Store<select id="store"><option value="">All stores</option></select></label>
+<label>Show<select id="status"><option value="active">Active Emergencies</option><option value="all">All Evaluated</option><option value="ignored">Ignored</option><option value="no_reorder">No Longer Ordered</option><option value="issues">Data Issues</option></select></label>
+</div>
+<div class="emergency-bulk"><span id="selected">0 selected</span>
+<button data-bulk="TEMPORARY" disabled>Ignore temporarily</button><button data-bulk="INDEFINITE" disabled>Ignore indefinitely</button>
+<button data-bulk="RESTORE" disabled>Restore monitoring</button><button data-bulk="NO_REORDER" disabled>No Longer Ordered</button>
+<span id="match" role="status"></span></div>
+<div class="emergency-scroll" tabindex="0" aria-label="Emergency stock worksheet">
+<table id="emergency-sheet" class="emergency-grid"><colgroup id="columns"></colgroup><thead id="head"></thead><tbody id="rows"></tbody></table>
+</div>
+<div class="emergency-footer"><span id="count"></span><button id="previous">Previous</button><button id="next">Next</button></div>
+<p class="emergency-note">Pending POs are informational and do not suppress emergencies. Store filters retain company totals. Expand a product for store coverage and data issues.</p>
+</div>
+<dialog id="action"><form id="action-form"><h2 id="action-title"></h2><p id="action-description"></p>
+<label id="expiry-label" hidden>Resume monitoring on (Pacific date)<input id="expiry" type="date"></label>
+<p id="action-error" role="alert"></p><div class="dialog-actions"><button type="button" id="cancel">Cancel</button><button type="submit" id="confirm">Confirm</button></div>
+</form></dialog></main><script type="module" src="/api/purchasing-v4/emergency-stock/assets/app.js"></script></body></html>

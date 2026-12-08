@@ -100,6 +100,10 @@ def create_app(isolated_url,*,source_namespace,owner_principal_id,capabilities=C
                 verify_owner(c,principal.id)
         return principal.id
 
+    from .emergency_app import register as register_emergency_stock
+    register_emergency_stock(app,v4.state.engine,owner,source_namespace=source_namespace,
+                             configuration_enabled=capabilities.configuration)
+
     def receiver(principal=Depends(get_current_principal)):
         with v4.state.engine.connect() as c:receiving.capability(c,principal.id,'VIEW',receiving.fixed_stores(c)[1]['id'])
         return principal.id
@@ -139,13 +143,18 @@ def create_app(isolated_url,*,source_namespace,owner_principal_id,capabilities=C
         base=context(owner_id=owner_id)
         if target is not None:base.update(email_enabled=False,receiving_enabled=False,quotation_enabled=False,submission_enabled=production_submission,authorization_enabled=production_submission and v4.state.authorization_enabled)
         return dict(base,receiving_worksheet_path=receiving_worksheet_path,backend_navigation=backend_navigation(request),workspace_path='/purchasing-v4',management_path='/purchasing-v4/policies',legacy_orders_path='/management/ordering-tool',readiness_path='/purchasing-v4/readiness',generation_enabled=capabilities.generation,configuration_enabled=capabilities.configuration,supplier_resolution_enabled=v4.state.supplier_resolution_enabled,inventory_refresh_enabled=callable(getattr(v4.state,'inventory_source_refresh',None)))
+    worksheet_home=next(r.endpoint for r in v4.routes if getattr(r,'path',None)=='/' and 'GET' in getattr(r,'methods',()))
+    def emergency_linked_home(owner_id=Depends(v4.state.actor)):
+        response=worksheet_home(owner_id=owner_id)
+        html=response.body.decode()
+        return HTMLResponse(html.replace('</body>','<script type="module" src="/api/purchasing-v4/emergency-stock/assets/nav.js"></script></body>'))
     paths={'/':'/purchasing-v4','/management':'/purchasing-v4/policies'}
     for route in v4.routes:
         path=getattr(route,'path',None)
         if path in ('/login','/logout','/openapi.json'):continue
         if path=='/api/context':continue
         if path in paths:
-            route=APIRoute(paths[path],route.endpoint,methods=['GET'],response_class=HTMLResponse,include_in_schema=False,dependency_overrides_provider=app)
+            route=APIRoute(paths[path],emergency_linked_home if path=='/' else route.endpoint,methods=['GET'],response_class=HTMLResponse,include_in_schema=False,dependency_overrides_provider=app)
         app.router.routes.insert(0,route)
     app.add_api_route('/api/context',integrated_context,methods=['GET'],include_in_schema=False)
     app.router.on_startup.extend(v4.router.on_startup);app.router.on_shutdown.extend(v4.router.on_shutdown)

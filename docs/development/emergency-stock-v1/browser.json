@@ -1,0 +1,19 @@
+{
+  "synthetic": true,
+  "catalogProducts": 1322,
+  "renderedRows": 100,
+  "firstPaintMs": 69,
+  "checks": [
+    "14 columns",
+    "bounded rows",
+    "company totals preserved under store filter",
+    "exact ambiguous identifier",
+    "intersecting filters",
+    "temporary expiry",
+    "bulk restoration",
+    "100-product cap",
+    "sorting",
+    "mobile overflow"
+  ],
+  "pageErrors": []
+}

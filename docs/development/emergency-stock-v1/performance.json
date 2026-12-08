@@ -1,0 +1,10 @@
+{
+  "synthetic": true,
+  "products": 1322,
+  "storePairs": 5288,
+  "historyDays": 126,
+  "evaluationSeconds": 22.525,
+  "sourceQueries": 196,
+  "historyBatchMaximum": 100,
+  "publicTablesUnchanged": true
+}

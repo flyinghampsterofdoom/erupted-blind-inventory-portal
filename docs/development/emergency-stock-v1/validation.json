@@ -1,0 +1,94 @@
+{
+  "status": "PASS",
+  "new_test_cases": 39,
+  "existing_v4_regression_cases": 35,
+  "unique_focused_cases": 74,
+  "runs": [
+    {
+      "tests": [
+        "tests/test_emergency_stock.py",
+        "tests/test_emergency_stock_postgres.py"
+      ],
+      "result": "34 passed",
+      "seconds": 41.68,
+      "peak_aggregate_rss_bytes": 429817856,
+      "note": "Full evaluator, persistence, source-window and production-sized benchmark; before additional publication/integration/status cases."
+    },
+    {
+      "tests": [
+        "tests/test_emergency_stock_postgres.py::test_movement_read_horizon_does_not_change_approved_velocity_window",
+        "tests/test_purchasing_v4_calculation_source.py"
+      ],
+      "result": "11 passed",
+      "seconds": 8.67,
+      "note": "Ten existing shared-reader regressions and the monitoring horizon regression."
+    },
+    {
+      "tests": [
+        "tests/test_emergency_stock_postgres.py::test_failure_preserves_previous_results_and_useful_status",
+        "tests/test_emergency_stock_postgres.py::test_integrated_v4_uses_real_owner_boundary_and_preserves_paused_controls"
+      ],
+      "result": "4 passed",
+      "seconds": 6.06,
+      "note": "Extraction/publication rollback and actual integrated owner boundary with configuration paused/enabled."
+    },
+    {
+      "tests": [
+        "tests/test_purchasing_v4_controls.py",
+        "tests/test_emergency_stock_browser.py"
+      ],
+      "result": "26 passed",
+      "seconds": 15.72,
+      "peak_aggregate_rss_bytes": 782008320,
+      "note": "25 existing purchasing-control regressions and actual confined Chromium interaction."
+    },
+    {
+      "tests": [
+        "tests/test_emergency_stock_postgres.py::test_completion_between_status_read_and_lock_probe_is_not_an_interruption",
+        "tests/test_emergency_stock_postgres.py::test_manual_concurrency_and_crash_recovery_use_database_lock"
+      ],
+      "result": "2 passed",
+      "seconds": 3.28,
+      "peak_aggregate_rss_bytes": 278167552,
+      "note": "Final status race correction and existing database-lock crash/concurrency regression."
+    }
+  ],
+  "overlapping_cases_not_double_counted": true,
+  "guarded_entrypoint": "erupted-dev test",
+  "limits": {
+    "heap_mib": 512,
+    "nursery_mib": 16,
+    "maximum_explicit_test_files": 2,
+    "aggregate_rss_limit_mib": 1536,
+    "shared_regression_lock": "preserved"
+  },
+  "production": {
+    "writes": false,
+    "migrations": false,
+    "configuration_changes": false,
+    "deployments": false,
+    "cron_activation": false,
+    "external_square_requests": false
+  },
+  "browser": {
+    "data": "synthetic",
+    "engine": "installed confined single-process headless Chromium",
+    "page_errors": [],
+    "artifacts": [
+      "browser.json",
+      "desktop.png",
+      "mobile.png"
+    ]
+  },
+  "benchmark": {
+    "data": "synthetic",
+    "products": 1322,
+    "store_pairs": 5288,
+    "history_days": 126,
+    "seconds": 22.525,
+    "source_queries": 196,
+    "history_batch_maximum": 100,
+    "public_business_tables_unchanged": true
+  },
+  "release_required": "Existing exact-SHA CI, current-production integration, migration/recovery rehearsal and runtime/artifact qualification remain part of a separately authorized release."
+}

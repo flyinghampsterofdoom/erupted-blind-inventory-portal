@@ -1,0 +1,111 @@
+Emergency Stock V1 — implementation and release handoff
+Owner scope closed; implementation is local. No production migration, deployment,
+configuration change, purchasing change, or CRON activation was performed.
+
+Verified baseline
+-----------------
+See production-baseline.json for the December 7 Pacific read-only observations.
+The running web revision is 7ef0c8cd0fa17094194b22110596a4da2fb61a95.
+Its signed observation verified source integrity, compatible public schema
+20261120_0058, and the existing sampled authorization boundaries. V4 private
+schema is p4_0003. Owner workspace and calculation flags are enabled.
+
+There IS an OWNER_APPROVED operating profile: calendar_average, 126 completed
+Pacific days, recent partition 28 days, minimum 14 confirmed available days,
+confirmed_only stockout control, negative inventory abstention, and maximum source
+verification age 36 hours. Trend influence/sensitivities are zero; no category
+overrides were present. Daily velocity is the estimator's weekly result / 7.
+No velocity approval or configuration change is needed.
+
+The real collector is active at 0 12 * * * UTC. Recent executions are PARTIAL
+and provider-unsuccessful because inventory counts are partial. The inspected
+mirror has 5,280 observations out of 5,288 expected pairs and 15 negative pairs.
+Sales and movement certificates cover the latest completed Pacific day.
+The monitor does not relabel missing pairs as zero or require unrelated pairs
+to qualify together. Required-store membership, exact per-pair proof, and the
+existing V4 gates decide each result. No collector repair was attempted.
+
+Implemented decisions
+---------------------
+1. One owner-only worksheet at /purchasing-v4/emergency-stock. Native bounded
+   table pages (100 products), V4 stylesheet/navigation conventions, sticky
+   headers and product identity, column resizing, independently versioned
+   preferences, literal exact SKU/barcode matching before flexible name search,
+   intersecting filters, inline store rows, and capped 100-product actions.
+2. Reuse V4 estimate(), approved configuration, read-only source snapshots,
+   corrected sales, evidence certificates, purchasing projection, and receiving
+   remainders. Manual PAR/LEVEL stays unchanged. Pending POs are informational.
+   Store/company Days Left use QOH, never PO-adjusted purchasing position.
+3. Required stores are listed or stocked active locations. Fresh existing
+   touchscreen location-presence evidence and retained listing attributes are
+   reused. Known nonzero stock (including negative discrepancies) establishes
+   stocking; qualified historical movement can establish stocking when listing
+   evidence is absent. Proved non-carrying stores are excluded. Unproved scope
+   is explicitly unknown, not an invented missing inventory pair or exemption.
+4. Negative required-store QOH invalidates company coverage. A separately
+   qualified store emergency can coexist with a company data issue. Qualified
+   zero velocity contributes zero; no numeric Days Left is manufactured.
+5. The 14/28/42/56-day movement read horizon is independent of the estimator's
+   approved horizon. Each displayed period needs certified actual sales.
+   Existing source-reader behavior is unchanged for consumers not requesting
+   the optional monitoring horizon. Availability reconstruction retains the
+   approved forecast window; there is no new forecasting method.
+6. Three additive private tables only: singleton current execution/publication
+   metadata, replaceable latest product results, and per-variation ignore state.
+   No exception episodes, notification records, extensive history, or duplicate
+   purchasing policy. Failed extraction OR publication preserves prior results.
+7. Temporary ignore requires a future expiration date. It resumes at midnight
+   Pacific on the selected date. Indefinite ignore and restoration retain a
+   simple versioned state. Current ignores/expiry and V4 eligibility overlay
+   saved results at read time. Configuration changes invalidate saved coverage.
+8. No Longer Ordered and restore ordering call existing V4 controls with actor,
+   command UUID, expected version and audit reason. Existing coverage settings
+   are preserved. Commands are capped at 100; no draft-removal wrapper is used.
+9. Manual and scheduled runs share one finite evaluator and a dedicated database
+   session advisory lock. Status distinguishes crash interruption from a run
+   that just completed. No collector/regression lock is cleared.
+10. The scheduled login is explicitly pinned to database, host, user and schema.
+    Runtime rejects purchasing/source write privileges. Only generated monitor
+    run/result writes are permitted. Production binding exists in code but was
+    not executed. Installation is never performed during application startup.
+11. Browser status polling reads only published monitor state (one minute while
+    idle, faster during a run); it performs no evaluations or Square polling.
+    New published results refresh the open worksheet. Returning to the tab
+    refreshes its view. No external notification or hourly evaluation exists.
+
+Qualification
+-------------
+All development writes/tests used the installed erupted-dev entry point and
+the returned registered source. The original shared lock and 512 MiB heap,
+16 MiB nursery, two-file and 1536 MiB aggregate RSS safeguards were preserved.
+Actual tests and browser evidence are in validation.json, browser.json,
+performance.json, desktop.png and mobile.png. Screenshots/data are synthetic.
+
+The production-sized shared reader plus estimator benchmark uses 1,322
+variations, four stores (5,288 pairs), and 126 days, loaded in at most 100-product
+history batches. It confirms database-enforced read-only evidence and unchanged
+public business tables. No additional indexes or aggregation infrastructure were
+introduced. Browser qualification uses the installed headless Chromium within
+the existing confinement, with synthetic API responses and no provider calls.
+
+Bounded remaining release sequence (separately authorized)
+---------------------------------------------------------
+1. Recheck live revision/schema/configuration. The registered launcher scaffold
+   starts at aca373d, 33 commits behind the verified web baseline. Assemble the
+   focused feature delta onto current production source, preserving all accepted
+   upstream features. receiving_supply.py is the exact current production
+   version, not a newly designed purchasing projection.
+2. Use existing exact-SHA CI, Linux/runtime qualification, migration rehearsal,
+   source/artifact integrity checks and recovery/rollback procedures. Review the
+   three-table additive private storage manifest and restricted worker grants.
+   Never deploy the older scaffold as the whole application.
+3. Only with production authorization, install reviewed monitor storage and
+   deploy the qualified owner worksheet. No purchasing profile is changed.
+4. Only with separate CRON authorization, activate one daily finite worker.
+   Proposed time: 12:15 UTC (04:15 PST / 05:15 PDT), after the verified 12:00
+   collector and its observed retry window. Delayed/partial sources remain data
+   issues under existing evidence rules; they never silently become zero.
+
+No settled V1 design questions were reopened. No ETA fields, inbound suppression,
+transfers, external notifications, additional staff permissions, automatic orders,
+automatic inventory changes, or new deployment process were introduced.

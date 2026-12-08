@@ -44,7 +44,7 @@ def require_read_only(connection):
 @contextmanager
 def readonly_snapshot(engine):
     """Explicit transaction control only; no business initialization or writes."""
-    target = getattr(engine, '_purchasing_v4_owner_target', None)
+    target = getattr(engine, '_purchasing_v4_owner_target', None) or getattr(engine, '_purchasing_v4_monitor_target', None)
     if target is not None:
         target.verify_url(engine.url)
     else:

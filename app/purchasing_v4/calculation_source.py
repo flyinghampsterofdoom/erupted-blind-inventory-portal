@@ -9,7 +9,7 @@ from datetime import datetime, time, timedelta
 from decimal import Decimal
 import json
 from sqlalchemy import text
-from .contracts import QuantityEvidence, EvidenceState, ExposureDay
+from .contracts import QuantityEvidence, EvidenceState, ExposureDay, Availability
 from .evidence_rules import (BUSINESS_ZONE,INCOMING_SQL,coverage_status,inventory_observation,
                              incoming_quantity,availability_projection,load_inventory)
 from .isolation import require_read_only
@@ -29,17 +29,19 @@ class SourceSnapshot:
     evidence_summary: tuple[tuple[str,int], ...]
 
 
-def load_snapshot(connection,configuration,*,as_of,max_age,source_namespace,selected_variations=None):
+def load_snapshot(connection,configuration,*,as_of,max_age,source_namespace,selected_variations=None,minimum_history_days=0):
     require_read_only(connection)
     if as_of.utcoffset() is None or not isinstance(max_age,timedelta) or max_age<timedelta():
         raise ValueError('Aware cutoff and explicit nonnegative source age required')
     if selected_variations is not None and (not isinstance(selected_variations,tuple) or not 1<=len(selected_variations)<=100):
         raise ValueError('Select1..100 immutable variations for a bounded history check')
+    if type(minimum_history_days) is not int or not 0 <= minimum_history_days <= 3660:
+        raise ValueError("Invalid minimum read horizon")
     select_all=selected_variations is None
     cutoff=as_of.astimezone(BUSINESS_ZONE).date()
     longest=max([configuration.global_parameters.model.windows.lookback_days]+
                 [configuration.resolve(c.category_id)[0].model.windows.lookback_days for c in configuration.categories])
-    first=cutoff-timedelta(days=longest)
+    first=cutoff-timedelta(days=max(longest,minimum_history_days))
     start=datetime.combine(first,time(),BUSINESS_ZONE)
     queries=0
     def fetch(sql,**values):
@@ -159,8 +161,10 @@ def load_snapshot(connection,configuration,*,as_of,max_age,source_namespace,sele
         ambiguous_category=(category is None and len(candidates)>1 and
                             bool(candidates.intersection(c.category_id for c in configuration.categories)))
         parameters,_,_,_=configuration.resolve(category)
-        begin=cutoff-timedelta(days=parameters.model.windows.lookback_days)
+        begin=cutoff-timedelta(days=max(parameters.model.windows.lookback_days,minimum_history_days))
         begin_at=datetime.combine(begin,time(),BUSINESS_ZONE)
+        availability_begin=cutoff-timedelta(days=parameters.model.windows.lookback_days)
+        availability_begin_at=datetime.combine(availability_begin,time(),BUSINESS_ZONE)
         for store in stores:
             sid=store['id'];location=location_by_store[sid]
             hand=inventory_observation(inventory.get((vid,sid)),location,variation_id=vid,store_id=sid,as_of=as_of,max_age=max_age)
@@ -170,22 +174,35 @@ def load_snapshot(connection,configuration,*,as_of,max_age,source_namespace,sele
             if not location:sales_state,sales_reason=EvidenceState.UNKNOWN,'UNRESOLVED_STORE_LOCATION'
             if (location,vid) in future:sales_state,sales_reason=EvidenceState.UNKNOWN,'SOURCE_CHANGED_AFTER_CUTOFF'
             if (location,vid) in bad:sales_state,sales_reason=EvidenceState.UNKNOWN,'INVALID_SALES_QUANTITY'
-            sales={begin+timedelta(days=n):QuantityEvidence(sales_state,
-                totals[(location,vid,begin+timedelta(days=n))] if sales_state==EvidenceState.KNOWN else None,
-                'legacy.corrected_gross_sales',sales_reason,verified,
-                ('purchasing_history_coverage:SALES:'+location,) if location else ())
-                for n in range((cutoff-begin).days)}
+            def sale_day(day):
+                state,reason,observed=sales_state,sales_reason,verified
+                # Monitoring movement windows may be shorter than a forecast's
+                # required history. The same certificate can prove those days
+                # without asserting that the entire forecast window is complete.
+                if minimum_history_days and reason=='INCOMPLETE_COVERAGE':
+                    state,reason,observed=coverage_status(cover.get(('SALES',location)),failed,
+                        start=datetime.combine(day,time(),BUSINESS_ZONE),
+                        end=datetime.combine(day+timedelta(days=1),time(),BUSINESS_ZONE),
+                        as_of=as_of,max_age=max_age)
+                return QuantityEvidence(state,totals[(location,vid,day)] if state==EvidenceState.KNOWN else None,
+                    'legacy.corrected_gross_sales',reason,observed,
+                    ('purchasing_history_coverage:SALES:'+location,) if location else ())
+            sales={begin+timedelta(days=n):sale_day(begin+timedelta(days=n)) for n in range((cutoff-begin).days)}
             movement=movements[(location,vid)]
-            events=[e for e in movement if e['occurred_at']>=begin_at]
-            boundary=[e for e in movement if e['occurred_at']<begin_at and e['calculated_before_at']>=begin_at]
-            movement_coverage=coverage_status(cover.get(('MOVEMENTS',location)),failed,start=begin_at,
-                end=max(datetime.combine(cutoff,time(),BUSINESS_ZONE),hand.observed_at or begin_at),as_of=as_of,max_age=max_age)
+            events=[e for e in movement if e['occurred_at']>=availability_begin_at]
+            boundary=[e for e in movement if e['occurred_at']<availability_begin_at and e['calculated_before_at']>=availability_begin_at]
+            movement_coverage=coverage_status(cover.get(('MOVEMENTS',location)),failed,start=availability_begin_at,
+                end=max(datetime.combine(cutoff,time(),BUSINESS_ZONE),hand.observed_at or availability_begin_at),as_of=as_of,max_age=max_age)
             exposure=availability_projection(location=location,inventory=hand,anchor_row=inventory.get((vid,sid)),
-                coverage=movement_coverage,events=events,boundary=boundary,sales=sales,start_day=begin,end_day=cutoff,as_of=as_of)
+                coverage=movement_coverage,events=events,boundary=boundary,sales=sales,start_day=availability_begin,end_day=cutoff,as_of=as_of)
             exposure=reconcile_projection(exposure,absolute_counts=absolute_counts,events=events,
                 inventory=hand,anchor_row=inventory.get((vid,sid)),coverage=movement_coverage,
-                sales=sales,start_day=begin,end_day=cutoff,as_of=as_of,zone=BUSINESS_ZONE)
-            history=tuple(ExposureDay(day,status,sales[day],reason,tuple(refs)) for day,status,_,reason,refs in exposure)
+                sales=sales,start_day=availability_begin,end_day=cutoff,as_of=as_of,zone=BUSINESS_ZONE)
+            exposure_by_day={d:(status,reason,tuple(refs)) for d,status,_,reason,refs in exposure}
+            history=tuple(ExposureDay(day,exposure_by_day.get(day,(Availability.UNKNOWN,'OUTSIDE_FORECAST_WINDOW',()))[0],
+                sales[day],exposure_by_day.get(day,(Availability.UNKNOWN,'OUTSIDE_FORECAST_WINDOW',()))[1],
+                exposure_by_day.get(day,(Availability.UNKNOWN,'OUTSIDE_FORECAST_WINDOW',()))[2])
+                for day in (begin+timedelta(days=n) for n in range((cutoff-begin).days)))
             values,reason,refs=incoming_quantity(incoming_by_variation[vid]+unidentified,vid)
             if not location:reason='UNRESOLVED_STORE_LOCATION'
             incoming=QuantityEvidence(EvidenceState.UNKNOWN if reason else EvidenceState.KNOWN,
