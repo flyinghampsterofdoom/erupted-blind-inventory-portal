@@ -218,7 +218,7 @@ def test_http_is_owner_only_csrf_protected_and_serves_dense_worksheet(prepared):
         owner={'x-fixture-owner':'yes'}
         page=client.get(PAGE,headers=owner)
         assert page.status_code==200 and 'Run Emergency Stock Check' in page.text
-        assert 'Active Emergencies' in page.text and 'Data Issues' in page.text
+        assert 'Active Emergencies' in page.text and 'Warnings' in page.text
         assert client.get(API+'/rows',headers=owner).json()['total']==1
         assert client.post(API+'/ignore',json={},headers=owner).status_code==403
         csrf=dict(owner,**{'X-CSRF-Token':client.cookies['csrf_token']})
