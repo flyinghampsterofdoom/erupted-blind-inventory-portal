@@ -264,12 +264,12 @@ def test_restricted_scheduled_login_can_only_publish_monitor_outputs(prepared):
     worker=None
     try:
         with e.begin() as c:
-            c.exec_driver_sql('CREATE ROLE '+role+' LOGIN')
+            c.exec_driver_sql("CREATE ROLE "+role+" LOGIN PASSWORD 'fixture_monitor_only'")
             c.exec_driver_sql('GRANT USAGE ON SCHEMA public,purchasing_v4 TO '+role)
             c.exec_driver_sql('GRANT SELECT ON ALL TABLES IN SCHEMA public,purchasing_v4 TO '+role)
             c.exec_driver_sql('GRANT UPDATE ON purchasing_v4.emergency_run TO '+role)
             c.exec_driver_sql('GRANT INSERT,DELETE ON purchasing_v4.emergency_result TO '+role)
-        worker=create_engine(e.url.set(username=role))
+        worker=create_engine(e.url.set(username=role,password='fixture_monitor_only'))
         from app.purchasing_v4.emergency_target import MonitoringTarget,attach
         with e.connect() as c:
             schema=c.scalar(text('SELECT version_num FROM public.alembic_version'))
