@@ -162,6 +162,7 @@ def test_square_supplier_http_requires_owner_csrf_and_enabled_configuration(squa
     monkeypatch.setattr(source,'_square_post',lambda path,payload,**kwargs:post(path,payload))
     with e.begin() as c:c.execute(text('UPDATE principals SET password_hash=:pw WHERE id=1'),dict(pw=hash_password('vendor-refresh-fixture')))
     app=create_app(e.url.render_as_string(hide_password=False),source_namespace=NAMESPACE)
+    app.state.supplier_resolution_enabled=True
     try:
         with TestClient(app,client=('127.0.0.1',50000)) as client:
             client.get('/login');headers={'X-CSRF-Token':client.cookies['csrf_token']}
@@ -174,6 +175,8 @@ def test_square_supplier_http_requires_owner_csrf_and_enabled_configuration(squa
             response=client.post(prefix+'/square-supplier-preview',json=body,headers=headers)
             assert response.status_code==200,response.text
             request=dict(command_id=str(uuid4()),plan=response.json())
+            app.state.supplier_resolution_enabled=False
+            assert client.post(prefix+'/square-supplier-preview',json=body,headers=headers).status_code==503
             assert client.post(prefix+'/square-supplier-resolution',json=request,headers=headers).status_code==503
             app.state.supplier_resolution_enabled=True;app.state.configuration_enabled=False
             assert client.post(prefix+'/square-supplier-resolution',json=request,headers=headers).status_code==503

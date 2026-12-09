@@ -124,6 +124,7 @@ def create_app(isolated_url,*,source_namespace,target=None):
 
     @app.post('/api/worksheets/{session_id}/square-supplier-preview',dependencies=[Depends(verify_csrf)])
     async def square_supplier_preview(session_id:str,request:Request,owner_id=Depends(actor)):
+        if not getattr(app.state,'configuration_enabled',True) or not getattr(app.state,'supplier_resolution_enabled',False):raise HTTPException(503,'Worksheet supplier setup is paused')
         value=await body(request)
         if set(value)!={'row_ids'}:raise controls.InvalidPolicy('Select explicit worksheet rows')
         from .square_supplier_resolution import preview
