@@ -10,6 +10,7 @@ class SquareWriteBoundaryViolation(RuntimeError):
 _READ_ONLY_POST_ENDPOINTS = frozenset(
     {
         '/v2/catalog/search',
+        '/v2/catalog/batch-retrieve',
         '/v2/catalog/search-catalog-items',
         '/v2/inventory/batch-retrieve-counts',
         '/v2/inventory/counts/batch-retrieve',

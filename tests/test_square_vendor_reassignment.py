@@ -403,3 +403,29 @@ def test_manual_po_can_still_add_sku_from_old_active_non_default_vendor(db):
     assert line.sku == 'JH-ABC'
     assert line.unit_cost == Decimal('11.90')
     assert line.ordered_qty == 3
+
+
+def test_documented_square_default_reassigns_big_to_streamline_without_importing_square_cost(db):
+    db.get(Vendor,1).name='Streamline'
+    old=mapping(row_id=10,vendor_id=2,cost=Decimal('11.90'),default=True)
+    target=mapping(row_id=11,vendor_id=1,cost=Decimal('8.00'))
+    db.add_all([old,target]);db.flush()
+    response=square_response()
+    data=response['items'][0]['item_data']['variations'][0]['item_variation_data']
+    data['vendor_information']=[dict(vendor_id='SQUARE-JUICE',unit_cost_money=dict(amount=534,currency='USD')),dict(vendor_id='SQUARE-BIG',unit_cost_money=dict(amount=1190,currency='USD'))]
+    with patch('app.services.square_ordering_data_service._square_post',return_value=response) as request:
+        result=sync_vendor_sku_configs_from_square(db,vendor_ids=[2])
+    db.flush()
+    assert result['vendor_reassigned']==1 and target.is_default_vendor and not old.is_default_vendor
+    assert target.unit_cost==Decimal('8.00') and old.unit_cost==Decimal('11.90')
+    assert request.call_args.kwargs['read_api_version']>='2026-07-15'
+
+
+def test_documented_empty_vendor_list_does_not_reapply_stale_legacy_default(db):
+    old=mapping(row_id=10,vendor_id=1,cost=Decimal('11.90'),default=True)
+    db.add(old);db.flush()
+    response=square_response()
+    response['items'][0]['item_data']['variations'][0]['item_variation_data']['vendor_information']=[]
+    with patch('app.services.square_ordering_data_service._square_post',return_value=response):
+        result=sync_vendor_sku_configs_from_square(db)
+    assert old.is_default_vendor and result['vendor_reassigned']==0 and result['skipped_missing_vendor_assignment']==1

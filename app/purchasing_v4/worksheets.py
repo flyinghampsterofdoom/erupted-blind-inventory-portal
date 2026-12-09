@@ -134,7 +134,7 @@ def create(c,*,actor_id,command_id,title,rows,generation=None):
     return snapshot(c,sid,actor_id)
 
 
-def validate_row(row,prior=None,pinned=None):
+def validate_row(row,prior=None,pinned=None,preserve_quantities=False):
     if row['supplier_id'] is not None and row['supplier_id'] not in row['offers']:raise controls.InvalidPolicy('Choose an approved supplier offer; no inferred assignment')
     if row['pack_size'] is not None and (type(row['pack_size']) is not int or not 1<=row['pack_size']<=1000000):raise controls.InvalidPolicy('Pack size must be a positive whole number or unresolved')
     if not isinstance(row['packs'],list) or len(row['packs'])!=4 or any(v is not None and (type(v) is not int or not 0<=v<=1000000) for v in row['packs']):raise controls.InvalidPolicy('Four nonnegative whole-pack values or unresolved states required')
@@ -142,7 +142,7 @@ def validate_row(row,prior=None,pinned=None):
     if type(row['removed']) is not bool:raise controls.InvalidPolicy('Explicit removal state required')
     for index,(quantity,touched,advice) in enumerate(zip(row['packs'],row['touched'],row['advice_units'])):
         # Retain advice pinned by prior algorithm versions; do not recalculate saved rows.
-        retained=any(source is not None and row['supplier_id']==source['supplier_id'] and row['pack_size']==source['pack_size'] and quantity==source['packs'][index] and touched==source['touched'][index] for source in (prior,pinned))
+        retained=any(source is not None and (preserve_quantities or row['supplier_id']==source['supplier_id']) and row['pack_size']==source['pack_size'] and quantity==source['packs'][index] and touched==source['touched'][index] for source in (prior,pinned))
         if not touched and not retained:
             selected=row['offers'].get(row['supplier_id']) or {}
             pending=selected.get('_worksheet_link') and not complete_supplier_offer(selected)

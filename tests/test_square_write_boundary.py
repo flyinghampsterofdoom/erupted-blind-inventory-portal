@@ -86,6 +86,7 @@ def test_inventory_capability_cannot_authorize_non_inventory_or_unknown_change()
     'path',
     [
         '/v2/catalog/search',
+        '/v2/catalog/batch-retrieve',
         '/v2/catalog/search-catalog-items',
         '/v2/inventory/batch-retrieve-counts',
         '/v2/inventory/changes/batch-retrieve',

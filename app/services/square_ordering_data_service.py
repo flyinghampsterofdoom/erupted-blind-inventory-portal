@@ -142,6 +142,22 @@ def _money_from_cents(raw_amount: object) -> Decimal | None:
 
 
 def _extract_vendor_costs(vdata: dict) -> tuple[dict[str, Decimal], Decimal | None]:
+    if 'vendor_information' in vdata:
+        infos = vdata['vendor_information']
+        by_vendor = {}
+        first_cost = None
+        for index, info in enumerate(infos if isinstance(infos, list) else []):
+            if not isinstance(info, dict):
+                continue
+            money = info.get('unit_cost_money') or {}
+            amount = money.get('amount')
+            cost = _money_from_cents(amount) if type(amount) is int and amount >= 0 and money.get('currency') == 'USD' else None
+            if index == 0:
+                first_cost = cost
+            vendor = str(info.get('vendor_id') or '').strip()
+            if vendor and cost is not None:
+                by_vendor.setdefault(vendor, cost)
+        return by_vendor, first_cost
     infos = (
         vdata.get('item_variation_vendor_infos')
         or vdata.get('item_variation_vendor_info_data')
@@ -264,6 +280,11 @@ def _active_vendor_square_map(db: Session, *, vendor_ids: list[int] | None = Non
 
 
 def _first_vendor_assignment(vdata: dict) -> str:
+    # Documented list order wins, including an empty/vendorless first entry.
+    if 'vendor_information' in vdata:
+        infos = vdata['vendor_information']
+        first = infos[0] if isinstance(infos, list) and infos else None
+        return str(first.get('vendor_id') or '').strip() if isinstance(first, dict) else ''
     infos = (
         vdata.get('item_variation_vendor_infos')
         or vdata.get('item_variation_vendor_info_data')
@@ -470,7 +491,7 @@ def sync_vendor_sku_configs_from_square(db: Session, *, vendor_ids: list[int] | 
         payload: dict = {'limit': 100}
         if cursor:
             payload['cursor'] = cursor
-        response = _square_post('/v2/catalog/search-catalog-items', payload)
+        response = _square_post('/v2/catalog/search-catalog-items', payload, read_api_version=max(settings.square_api_version or '', '2026-07-15'))
         for item in response.get('items', []):
             item_data = item.get('item_data') or {}
             item_variations = item_data.get('variations', []) or []
@@ -494,7 +515,7 @@ def sync_vendor_sku_configs_from_square(db: Session, *, vendor_ids: list[int] | 
                     continue
 
                 square_vendor_id = _first_vendor_assignment(vdata)
-                if not square_vendor_id and inherited_square_vendor_id:
+                if not square_vendor_id and inherited_square_vendor_id and 'vendor_information' not in vdata:
                     # Square can omit variation-level vendor assignment on sibling variants.
                     # If an item has one unambiguous vendor assignment, inherit it.
                     square_vendor_id = inherited_square_vendor_id

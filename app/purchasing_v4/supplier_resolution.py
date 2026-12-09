@@ -23,13 +23,14 @@ def options(c,*,actor_id,session_id,row_id):
     return dict(variation_id=vid,assignment_version=assignment['version'] if assignment else 0,suppliers=[dict(id=p['record_key'],name=p['payload']['name'],profile_version=p['version'],use_vendor_sku=p['payload']['use_vendor_sku'],offer_version=offers[('OFFER',vid+':'+p['record_key'])]['version'] if ('OFFER',vid+':'+p['record_key']) in offers else 0,offer=controls.live(offers.get(('OFFER',vid+':'+p['record_key'])))) for p in profiles])
 
 
-def resolve(c,*,actor_id,session_id,command_id,expected_version,row_id,supplier_id,expected_offer_version,expected_supplier_version,expected_assignment_version,scope,value):
+def resolve(c,*,actor_id,session_id,command_id,expected_version,row_id,supplier_id,expected_offer_version,expected_supplier_version,expected_assignment_version,scope,value,preserve_quantities=False):
     controls.owner(c,actor_id);require_isolated(c)
     sid=controls.uuid(session_id);cid=controls.uuid(command_id);rid=controls.uuid(row_id);supplier=controls.uuid(supplier_id)
     if scope not in ('order','default'):raise controls.InvalidPolicy('Choose this order or an explicit default supplier change')
     for n in (expected_version,expected_offer_version,expected_supplier_version,expected_assignment_version):
         if type(n) is not int or n<0:raise controls.InvalidPolicy('Explicit current versions required')
     request=dict(session_id=sid,expected_version=expected_version,row_id=rid,supplier_id=supplier,expected_offer_version=expected_offer_version,expected_supplier_version=expected_supplier_version,expected_assignment_version=expected_assignment_version,scope=scope,value=value)
+    if preserve_quantities:request['preserve_quantities']=True
     with c.begin_nested():
         session=c.execute(text('SELECT version,state FROM purchasing_v4.worksheet WHERE id=:sid AND owner_id=:owner FOR UPDATE'),dict(sid=sid,owner=actor_id)).mappings().one_or_none()
         if not session:raise controls.InvalidPolicy('Unknown owner worksheet')
@@ -68,7 +69,7 @@ def resolve(c,*,actor_id,session_id,command_id,expected_version,row_id,supplier_
         pin=dict(offer,_worksheet_link=True,name=profile['name'],workflow='Spreadsheet confirmation' if profile['confirmation_enabled'] else 'Direct PO',profile_version=profile_head['version'],offer_version=offer_version,use_vendor_sku=profile['use_vendor_sku'])
         before=worksheets.editable(row['working']);working=dict(deepcopy(before),supplier_id=supplier,pack_size=offer['pack_size'])
         for i in range(4):
-            if working['touched'][i]:continue
+            if preserve_quantities or working['touched'][i]:continue
             if 'GLOBAL_NO_REORDER' in row['original'].get('warnings',[]):working['packs'][i]=0
             elif not complete:working['packs'][i]=None
             else:working['packs'][i]=worksheets.final_pack_conversion(worksheets.Fraction(row['original']['advice_units'][i]),offer['pack_size']) if row['original']['advice_units'][i] is not None else None
@@ -78,7 +79,7 @@ def resolve(c,*,actor_id,session_id,command_id,expected_version,row_id,supplier_
         if supplier not in metadata and len(metadata)>=100:raise controls.InvalidPolicy('This row has reached its saved supplier offer limit')
         metadata[supplier]=pin
         effective=dict(row['original'],offers={**row['original']['offers'],**metadata})
-        worksheets.validate_row(dict(effective,**working),prior=row['working'],pinned=effective)
+        worksheets.validate_row(dict(effective,**working),prior=row['working'],pinned=effective,preserve_quantities=preserve_quantities)
         c.execute(text('UPDATE purchasing_v4.worksheet_row SET working=CAST(:working AS jsonb) WHERE session_id=:sid AND id=:rid'),dict(working=worksheets.js(dict(working,_supplier_offers=metadata)),sid=sid,rid=rid))
         version=expected_version+1;c.execute(text('UPDATE purchasing_v4.worksheet SET version=:version,updated_at=now() WHERE id=:sid'),dict(version=version,sid=sid))
         result=dict(command_id=cid,version=version,row_id=rid,supplier_id=supplier,setup_complete=complete,default_changed=scope=='default',pinned_offer=pin,inverse=[dict(id=rid,value=before)],replayed=False)
