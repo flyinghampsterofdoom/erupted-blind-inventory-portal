@@ -185,3 +185,22 @@ def test_square_supplier_http_requires_owner_csrf_and_enabled_configuration(squa
             client.cookies.delete('v4_isolated_session')
             assert client.post(prefix+'/square-supplier-preview',json=body,headers=headers).status_code==401
     finally:app.state.engine.dispose()
+
+
+def test_catalog_vendor_reads_cross_the_real_policy_and_version_guards(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from app.services import square_ordering_data_service as source
+    from app.services.square_request_policy import SquareWriteBoundaryViolation
+    monkeypatch.setattr(source,'settings',SimpleNamespace(square_access_token='synthetic-token',square_api_base_url='https://connect.squareup.com',square_api_version=None,square_timeout_seconds=5))
+    response=Mock();response.read.return_value=b'{"objects":[]}'
+    context=Mock();context.__enter__=Mock(return_value=response);context.__exit__=Mock(return_value=False)
+    transport=Mock(return_value=context);monkeypatch.setattr(source,'urlopen',transport)
+    for path in ['/v2/catalog/batch-retrieve','/v2/catalog/search-catalog-items']:
+        assert source._square_post(path,dict(object_ids=['fixture']),read_api_version='2026-09-16')==dict(objects=[])
+        request=transport.call_args.args[0]
+        assert request.get_method()=='POST' and request.get_header('Square-version')=='2026-09-16'
+    before=transport.call_count
+    with pytest.raises(PermissionError):source._square_post('/v2/catalog/batch-retrieve',{},read_api_version='2026-07-15')
+    with pytest.raises(SquareWriteBoundaryViolation):source._square_post('/v2/catalog/batch-upsert',{},read_api_version='2026-09-16')
+    assert transport.call_count==before

@@ -59,9 +59,8 @@ def preview(c, *, actor_id, session_id, row_ids, source_namespace, post=None):
     objects = {}
     if post is None:
         from app.services.square_ordering_data_service import _square_post
-        from app.config import settings
         def post(path, payload):
-            return _square_post(path, payload, read_api_version=max(settings.square_api_version or '', '2026-07-15'))
+            return _square_post(path, payload, read_api_version='2026-09-16')
     for start in range(0, len(squares), 100):
         response = post('/v2/catalog/batch-retrieve', dict(object_ids=squares[start:start+100], include_related_objects=False))
         if response.get('errors'):

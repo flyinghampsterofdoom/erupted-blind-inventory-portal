@@ -36,7 +36,7 @@ def _square_get(path: str) -> dict:
 @timed("external_ms")
 def _square_request(method, path, payload, *, inventory_quantity_write=False, timeout_seconds=None, read_api_version=None):
     enforce_square_request_policy(method, path, payload, inventory_quantity_write=inventory_quantity_write)
-    if read_api_version is not None and (method!='POST' or path not in {'/v2/orders/search','/v2/inventory/counts/batch-retrieve','/v2/inventory/changes/batch-retrieve'} or inventory_quantity_write or read_api_version!='2026-09-16'):
+    if read_api_version is not None and (method!='POST' or path not in {'/v2/orders/search','/v2/inventory/counts/batch-retrieve','/v2/inventory/changes/batch-retrieve','/v2/catalog/search-catalog-items','/v2/catalog/batch-retrieve'} or inventory_quantity_write or read_api_version!='2026-09-16'):
         raise PermissionError('Pinned source API version is restricted to collector reads')
     if not settings.square_access_token:
         raise RuntimeError('SQUARE_ACCESS_TOKEN is required')
@@ -491,7 +491,7 @@ def sync_vendor_sku_configs_from_square(db: Session, *, vendor_ids: list[int] | 
         payload: dict = {'limit': 100}
         if cursor:
             payload['cursor'] = cursor
-        response = _square_post('/v2/catalog/search-catalog-items', payload, read_api_version=max(settings.square_api_version or '', '2026-07-15'))
+        response = _square_post('/v2/catalog/search-catalog-items', payload, read_api_version='2026-09-16')
         for item in response.get('items', []):
             item_data = item.get('item_data') or {}
             item_variations = item_data.get('variations', []) or []
