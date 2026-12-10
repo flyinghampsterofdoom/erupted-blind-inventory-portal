@@ -4,8 +4,19 @@ from sqlalchemy import text
 from . import controls
 
 
+def product_order_terms():
+    # Apply the ordering before LIMIT/OFFSET so strength groups span pages correctly.
+    pattern = r'([0-9]+(?:\.[0-9]+)?)\s*mg\y'
+    def label(column):
+        return "btrim(regexp_replace(lower(regexp_replace(" + column + ", '" + pattern + "', '', 'gi')), '[[:space:]]+', ' ', 'g'), ' *-–—/|(),')"
+    mg = "coalesce(substring(lower(variation) from '" + pattern + "'), substring(lower(product) from '" + pattern + "'))::numeric"
+    return [label('product'), label('variation'), mg + ' IS NULL', mg, 'lower(product)', 'lower(variation)']
+
+
 def list_products(connection,*,search='',supplier='',status='all',sort='product',direction='asc',offset=0,limit=50):
-    order={'product':'lower(product)','variation':'lower(variation)','sku':'lower(sku)','supplier':'lower(supplier_name)','status':'no_reorder'}
+    product_terms = product_order_terms()
+    order={'product':product_terms,'variation':product_terms[1:2]+product_terms[2:4]+product_terms[:1],
+           'sku':['lower(sku)']+product_terms,'supplier':['lower(supplier_name)']+product_terms,'status':['no_reorder']+product_terms}
     if sort not in order or direction not in ('asc','desc') or status not in ('all','active','no_reorder'):
         raise controls.InvalidPolicy('Choose a supported product purchasing filter or sort')
     if type(offset) is not int or not 0<=offset<=1000000 or type(limit) is not int or not 1<=limit<=100 or len(search)>200:
@@ -39,7 +50,7 @@ def list_products(connection,*,search='',supplier='',status='all',sort='product'
     ), filtered AS (
       SELECT * FROM items WHERE (:supplier='' OR supplier_id=:supplier)
        AND (:status='all' OR no_reorder=(:status='no_reorder')) AND '''+predicate+'''
-    ) SELECT *,count(*) OVER() AS total FROM filtered ORDER BY '''+order[sort]+' '+direction+',lower(variation),variation_id LIMIT :limit OFFSET :offset'
+    ) SELECT *,count(*) OVER() AS total FROM filtered ORDER BY '''+','.join(term+' '+direction for term in order[sort])+',variation_id LIMIT :limit OFFSET :offset'
     rows=[dict(r) for r in connection.execute(text(sql),params).mappings()]
     total=rows[0]['total'] if rows else connection.scalar(text('SELECT count(*) FROM purchasing_v4.management_catalog')) if offset==0 and not tokens and not supplier and status=='all' else 0
     for row in rows:row.pop('haystack',None);row.pop('total',None)

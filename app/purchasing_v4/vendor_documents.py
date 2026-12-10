@@ -3,6 +3,7 @@
 Runtime generation uses the application's existing pinned server-side libraries;
 there is no Node service or external document transport in the deployment path.
 """
+from app.services.sort_utils import item_variation_sort_key
 from io import BytesIO
 from html import escape
 from datetime import datetime,timezone
@@ -41,8 +42,13 @@ def validate_projection(p):
         if any(type(r[k]) is not int or r[k]<1 for k in ('pack_size','packs','units')) or r['units']!=r['pack_size']*r['packs']:raise ValueError('Exact public pack/unit conversion required')
 
 
+def ordered_projection(p):
+    return dict(p, lines=sorted(p['lines'], key=lambda r:
+        item_variation_sort_key(item_name=r['product'], variation_name=r['variation'])))
+
+
 def pdf_bytes(p):
-    validate_projection(p);output=BytesIO();styles=getSampleStyleSheet()
+    validate_projection(p);p=ordered_projection(p);output=BytesIO();styles=getSampleStyleSheet()
     styles.add(ParagraphStyle('CellV4',fontName='Helvetica',fontSize=8,leading=11,textColor=colors.HexColor('#28354b')))
     styles.add(ParagraphStyle('NumV4',parent=styles['CellV4'],alignment=TA_RIGHT))
     def para(s,style='CellV4'):return Paragraph(escape(str(s or '')).replace('\n','<br/>'),styles[style])
@@ -61,7 +67,7 @@ def pdf_bytes(p):
 
 
 def xlsx_bytes(p):
-    validate_projection(p);book=Workbook();sheet=book.active;sheet.title='Purchase Order' if p['kind']=='PO' else 'Purchasing Request'
+    validate_projection(p);p=ordered_projection(p);book=Workbook();sheet=book.active;sheet.title='Purchase Order' if p['kind']=='PO' else 'Purchasing Request'
     book.properties.creator='ERUPTED';book.properties.lastModifiedBy='ERUPTED';book.properties.title=p['number'];book.properties.subject='Vendor purchasing document';book.properties.description='Immutable consolidated quantities';book.properties.created=datetime(2000,1,1);book.properties.modified=datetime(2000,1,1)
     def text(row,col,value):
         cell=sheet.cell(row,col);cell.value=str(value or '');cell.data_type='s';return cell

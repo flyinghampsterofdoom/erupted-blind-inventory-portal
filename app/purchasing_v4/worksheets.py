@@ -1,4 +1,5 @@
 """Owner worksheets consume pinned advice. No commitment, external call or history on patch."""
+from app.services.sort_utils import item_variation_sort_key
 import json
 from uuid import UUID,uuid4,uuid5
 from decimal import Decimal
@@ -102,7 +103,7 @@ def catalog_rows(c,ids,namespace):
         vid=r['variation_id'];assignment=state.get(('ASSIGNMENT',vid));assigned=controls.live(assignment);sid=assigned['supplier_id'] if assigned else None
         offer=by[vid].get(sid);obs=r['observation'] or {};name=obs.get('item_name') or obs.get('product_name') or r['label'];variation=obs.get('variation_name') or ''
         rows.append(dict(id=str(uuid4()),variation_id=vid,name=name,variation=variation,sku=r['sku'],gtin=str((obs.get('catalog_attributes') or {}).get('gtin') or ''),categories=r['categories'],supplier_id=sid,offers=by[vid],pack_size=offer['pack_size'] if offer else None,unit_cost=offer['expected_unit_cost'] if offer else None,vendor_sku=offer['vendor_sku'] if offer else None,assignment_version=assignment['version'] if assignment else 0,packs=[None]*4,touched=[False]*4,advice_units=[None]*4,policy=['Unqualified']*4,warnings=['Supplier required'] if not offer else [],removed=False))
-    return rows
+    return sorted(rows, key=lambda r: item_variation_sort_key(item_name=r["name"], variation_name=r["variation"]))
 
 
 def worksheet_stores(c):

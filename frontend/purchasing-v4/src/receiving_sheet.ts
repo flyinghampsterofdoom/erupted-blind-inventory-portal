@@ -1,3 +1,4 @@
+import {compareProduct} from './product-sort.ts';
 import {drawReceivingDashboard} from './receiving_dashboard.ts';
 export {};
 
@@ -131,6 +132,7 @@ function drawRows() {
   visible = order.rows.filter(row => `${row.name} ${row.sku} ${row.variant}`.toLowerCase().includes(search)
     && (filter !== 'outstanding' || row.outstanding > 0) && (filter !== 'entered' || quantities(row).entered))
     .sort((a,b) => {
+      if (sortKey === 'name') return direction * compareProduct({name:a.name,variation:a.variant},{name:b.name,variation:b.variant}) || a.id-b.id;
       const left = valueFor(a,sortKey), right = valueFor(b,sortKey);
       if (left === undefined || right === undefined) return (left === undefined ? 1 : 0) - (right === undefined ? 1 : 0) || a.id-b.id;
       return direction * (typeof left === 'string' ? left.localeCompare(String(right),undefined,{numeric:true})

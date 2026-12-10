@@ -6,6 +6,7 @@ from io import BytesIO
 from sqlalchemy import text
 from fastapi import HTTPException
 from . import controls, worksheets
+from app.services.sort_utils import item_variation_sort_key
 # Reuse V4's ReportLab engine, layout primitives and repeated table headings.
 # Worker-safe vendor projections and issued email artifacts remain unchanged.
 from .vendor_documents import (colors, getSampleStyleSheet, ParagraphStyle,
@@ -52,6 +53,7 @@ def finish(document):
             rows.append(dict(line, unit_cost=unit, extended=extended))
         if not rows:
             raise controls.InvalidPolicy("This vendor has no positive saved purchase quantities")
+        rows.sort(key=lambda r: item_variation_sort_key(item_name=r["product"], variation_name=r["variation"]))
         return dict(document, lines=rows, total_units=sum(r["units"] for r in rows),
                     total_cost=amount(document["financial"]["total"]) if document.get("financial") else sum((r["unit_cost"] * r["units"] for r in rows), Decimal(0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if all(r["unit_cost"] is not None for r in rows) else None)
 
