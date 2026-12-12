@@ -139,7 +139,9 @@ def test_different_hours_block_late_manual_assignment(scheduling_db):
         assert 'OUTSIDE_SPECIAL_HOURS' in [r.code for r in result.reasons]
 
 
-def test_admin_routes_enforce_csrf_and_render_saved_exception(scheduling_db,monkeypatch):
+def test_admin_routes_enforce_csrf_and_render_saved_exception(scheduling_db,monkeypatch,scheduling_clock):
+    # Keep the dated exception inside the page's fourteen-day recent window.
+    scheduling_clock(DAY,'app.services.v2_scheduling_lead_duty_service')
     from fastapi import FastAPI,Request
     from fastapi.testclient import TestClient
     from app.auth import get_current_principal
@@ -219,3 +221,4 @@ def test_manual_partial_shift_inside_special_hours_retains_existing_support(sche
         save(db,a,ids,closed_all_day=False,opening_time=time(10),closing_time=time(17))
         result=evaluate_assignment(db,employee_id=ids['alex'],store_id=ids['north'],shift_date=DAY,start_time=time(13),end_time=time(17))
         assert 'OUTSIDE_SPECIAL_HOURS' not in [r.code for r in result.reasons]
+

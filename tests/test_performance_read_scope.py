@@ -86,3 +86,57 @@ def test_value_fact_cache_respects_operation_row_bound(monkeypatch):
         assert read_scope.read_value(db,'small',lambda:None)==[1]
         assert db.info[KEY]['rows']==1
     engine.dispose()
+
+def test_model_ancestors_do_not_starve_enclosing_fact_cache(monkeypatch):
+    import gc
+    from app.services import read_scope
+    monkeypatch.setattr(read_scope,'MAX_ENTRIES',4)
+    engine=create_engine('sqlite://')
+    Store.__table__.create(engine)
+    with Session(engine) as db:
+        db.add_all(Store(id=i,name=f'Store {i}',active=True) for i in range(1,9))
+        db.commit()
+        statements=[]
+        event.listen(engine,'before_cursor_execute',lambda *args:statements.append(1))
+        with reuse_reads(db):
+            def facts():
+                return [read_scope.read_model(db,Store,i).name for i in range(1,9)]
+            expected=read_scope.read_value(db,('enclosing_facts',),facts)
+            assert expected==[f'Store {i}' for i in range(1,9)]
+            count=len(statements)
+            gc.collect()
+            assert read_scope.read_value(db,('enclosing_facts',),facts)==expected
+            assert len(statements)==count
+            assert len(db.info[KEY]['values'])==2
+            row=read_scope.read_model(db,Store,1)
+            row.name='New name'
+            db.flush()
+            assert read_scope.read_model(db,Store,1).name=='New name'
+            db.rollback()
+            assert read_scope.read_model(db,Store,1).name=='Store 1'
+        assert KEY not in db.info
+    engine.dispose()
+
+
+def test_model_cache_preserves_row_bound_misses_and_write_invalidation(monkeypatch):
+    from app.services import read_scope
+    monkeypatch.setattr(read_scope,'MAX_ROWS',4)
+    engine=create_engine('sqlite://')
+    Store.__table__.create(engine)
+    with Session(engine) as db:
+        db.add_all(Store(id=i,name=f'Store {i}',active=True) for i in range(1,5))
+        db.commit()
+        with reuse_reads(db):
+            assert read_scope.read_model(db,Store,99) is None
+            assert read_scope.read_model(db,Store,99) is None
+            for i in range(1,5):
+                assert read_scope.read_model(db,Store,i).id==i
+                assert db.info[KEY]['rows']<=4
+            db.execute(update(Store).where(Store.id==1).values(name='Updated'))
+            assert read_scope.read_model(db,Store,1).name=='Updated'
+            db.rollback()
+            assert read_scope.read_model(db,Store,1).name=='Store 1'
+            db.add(Store(id=99,name='Newly created',active=True))
+            db.flush()
+            assert read_scope.read_model(db,Store,99).name=='Newly created'
+    engine.dispose()

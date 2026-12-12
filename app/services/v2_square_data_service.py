@@ -1,4 +1,5 @@
 from __future__ import annotations
+from app.services.scheduling_performance import measured
 from app.performance import timed
 
 from dataclasses import dataclass
@@ -76,6 +77,7 @@ class SquareDataRefreshResult:
     import_result: ImportResult | None = None
 
 
+@measured('square_banner')
 def square_data_status(db: Session, *, now: datetime | None = None) -> dict:
     captured_at = _utc(now or _now())
     from app.config import settings

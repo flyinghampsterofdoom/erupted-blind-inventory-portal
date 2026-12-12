@@ -1,4 +1,5 @@
 from __future__ import annotations
+from app.services.scheduling_performance import measured
 
 from app.services.read_scope import read_operation
 
@@ -2291,6 +2292,7 @@ def review_transfer_form(request_id: int, request: Request, approve: bool = Form
 
 
 @router.get('/week')
+@measured('scheduling_route')
 def week_board_page(
     request: Request,
     _feature: Principal = Depends(feature_access),

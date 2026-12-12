@@ -1,4 +1,5 @@
 """One weekly allocation resolver; profile values are undated legacy baselines."""
+from app.services.scheduling_performance import measured
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 from sqlalchemy import select
@@ -43,6 +44,7 @@ def allocation_on(db, employee_id, day, *, profile=None):
     return profile.target_shifts_per_week if profile else None
 
 
+@measured('scheduling_allocation')
 def weekly_allocation(db, employee_id, day, *, profile=None):
     start = week_start(day)
     boundaries = [r for r in allocation_history(db, employee_id)
