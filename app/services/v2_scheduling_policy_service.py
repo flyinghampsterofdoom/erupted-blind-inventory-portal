@@ -1,4 +1,5 @@
 from __future__ import annotations
+from app.services.scheduling_performance import measured
 from app.services.v2_scheduling_allocation_service import weekly_allocation
 from app.services.v2_scheduling_lifecycle_service import profile_in_use_clause
 
@@ -417,6 +418,7 @@ def _load_effective_assignment_rows_with_period(
             and (end_date is None or shift.shift_date <= end_date)]
 
 
+@measured('scheduling_assignment_data')
 def _load_effective_assignment_facts(db, *, start_date, end_date):
     """Resolve revisions and coverage once for all people in a frozen date range."""
     statement = select(ScheduleShift, SchedulePeriod).join(SchedulePeriod).where(
@@ -554,6 +556,7 @@ def consecutive_work_block_score(*, work_dates: set[date], proposed_date: date) 
 
 
 @assignment_context
+@measured('scheduling_eligibility')
 def evaluate_assignment(
     db: Session, *, employee_id: int, store_id: int, shift_date: date, start_time: time,
     end_time: time, unpaid_break_minutes: int = 0, exclude_shift_id: int | None = None,
@@ -857,6 +860,7 @@ def longview_rotation_pool(db: Session, *, store_id: int, on_date: date, through
 
 
 @assignment_context
+@measured('scheduling_traveler_validation')
 def weekly_longview_travelers(db: Session, *, period: SchedulePeriod,
                              assign: bool = False, principal: Principal | None = None,
                              planning_date: date | None = None,

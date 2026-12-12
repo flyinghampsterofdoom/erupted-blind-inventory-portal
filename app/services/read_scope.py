@@ -105,7 +105,29 @@ def read_model(db, model, identity):
     traversal. Writes/flush/rollback discard these references with other reads.
     Locking and explicit refreshing callers continue to use db.get directly.
     """
-    return read_value(db, ('model', model, identity), lambda: db.get(model, identity))
+    if not has_read_scope(db):
+        return db.get(model, identity)
+    state = db.info[KEY]
+    # One key per model, rather than per ancestor. Long revision histories used
+    # to consume all value keys before their enclosing fact set could be saved,
+    # making every later eligibility check traverse/load the history again.
+    # Individual rows (including misses) still consume the original row budget.
+    key = ('models', model)
+    models = state['values'].get(key)
+    if models is None:
+        if len(state['values']) >= MAX_ENTRIES or state['rows'] >= MAX_ROWS:
+            return db.get(model, identity)
+        models = {}
+        state['values'][key] = models
+    if identity in models:
+        return models[identity]
+    value = db.get(model, identity)
+    # A flush/transaction boundary during the load invalidates this dictionary.
+    if (has_read_scope(db) and db.info.get(KEY) is state
+            and state['values'].get(key) is models and state['rows'] < MAX_ROWS):
+        models[identity] = value
+        state['rows'] += 1
+    return value
 
 
 def active_evidence(db, model, shift_ids):

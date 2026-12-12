@@ -1,4 +1,5 @@
 from __future__ import annotations
+from app.services.scheduling_performance import measured
 
 from app.services.read_scope import read_operation
 from app.services.v2_scheduling_allocation_service import allocation_on, weekly_allocation, leave_exception
@@ -76,6 +77,7 @@ def _clock(value) -> str:
     return value.strftime('%-I:%M %p')
 
 
+@measured('scheduling_period_data')
 def _period_for_week(
     db: Session, week_start: date, schedule_period_id: int | None = None,
 ) -> tuple[SchedulePeriod | None, SchedulePeriod | None, list[SchedulePeriod]]:
@@ -109,6 +111,7 @@ def _indicator_label(kind: str) -> str:
 
 
 @read_operation
+@measured('scheduling_board')
 def serialize_week_board(
     db: Session,
     *,

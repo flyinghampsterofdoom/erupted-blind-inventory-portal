@@ -1,4 +1,5 @@
 from __future__ import annotations
+from app.services.scheduling_performance import measured
 from app.services.v2_scheduling_allocation_service import weekly_allocation
 from app.services.v2_scheduling_lifecycle_service import profile_in_use_clause
 from app.services.v2_scheduling_lifecycle_service import eligible_during
@@ -205,6 +206,7 @@ def rebuild_schedule_warnings(db: Session, *, schedule_period_id: int, flush: bo
 
 
 @read_operation
+@measured('scheduling_warnings')
 def evaluate_schedule_warnings(db: Session, *, schedule_period_id: int) -> list[ScheduleWarning]:
     """Rebuild the deterministic warning cache for one immutable or draft revision.
 

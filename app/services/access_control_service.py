@@ -1,4 +1,5 @@
 from __future__ import annotations
+from app.services.scheduling_performance import measured
 
 from dataclasses import dataclass
 from typing import Any
@@ -321,6 +322,7 @@ def employee_workflow_identity(db: Session, *, principal: Any) -> bool:
         Employee.principal_id == principal.id, Employee.active.is_(True))))
 
 
+@measured('permission_resolution')
 def effective_permission_flags(db: Session, *, principal: Any) -> dict[str, bool]:
     definitions = permission_defs()
     keys = [row.key for row in definitions]
