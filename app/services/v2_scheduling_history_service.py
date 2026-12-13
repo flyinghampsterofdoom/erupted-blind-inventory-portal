@@ -158,6 +158,9 @@ def merge_historical_work(db, facts, ordinary_rows, *, store_id, before_date):
     if not historical:
         return sorted(facts,key=lambda f:(f['shift_date'],f['shift_id']))
     originals={s.id:s for s,p in ordinary_rows}
+    from collections import defaultdict
+    originals_by_date=defaultdict(list)
+    for shift in originals.values():originals_by_date[shift.shift_date].append(shift)
     events=list(db.scalars(select(ScheduleAttendanceEvent).where(
         ScheduleAttendanceEvent.schedule_shift_id.in_(originals),ScheduleAttendanceEvent.voided_at.is_(None))))
     commitments=list(db.scalars(select(ScheduleCoverageCommitment).where(
@@ -179,9 +182,11 @@ def merge_historical_work(db, facts, ordinary_rows, *, store_id, before_date):
                 and (root(a)==root(b) or a.employee_id in people.get(b.id,{b.employee_id})))
     result=list(facts)
     for shift in historical:
-        competing=[s for s in originals.values() if overlaps(shift,s)]
+        competing=[s for s in originals_by_date.get(shift.shift_date, ()) if overlaps(shift,s)]
         if any(s.id in evidence for s in competing):continue
-        result=[f for f in result if originals.get(f['shift_id']) is None or not overlaps(shift,originals.get(f['shift_id']))]
+        # Reuse the exact overlap decision, including lineage and worker identity.
+        competing_ids={s.id for s in competing}
+        result=[f for f in result if f['shift_id'] not in competing_ids]
         if shift.store_id==store_id:
             outcome=resolve_attendance_outcome(shift,[],presumptive=True,db=db)
             if outcome['credited_employee_ids'] and not outcome['ambiguous']:

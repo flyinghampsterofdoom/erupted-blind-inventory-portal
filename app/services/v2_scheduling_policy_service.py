@@ -1011,7 +1011,12 @@ def _longview_historical_credit_rows(
 ) -> list[dict]:
     cache = db.info.get('generation_historical_facts')
     if cache is None:
-        return _load_longview_historical_credit_rows(db,store_id=store_id,before_date=before_date,through_time=through_time)
+        from copy import deepcopy
+        from app.services.read_scope import read_value
+        return deepcopy(read_value(
+            db, ('historical_credit', store_id, before_date, through_time),
+            lambda: _load_longview_historical_credit_rows(
+                db, store_id=store_id, before_date=before_date, through_time=through_time)))
     key = (store_id,before_date,through_time)
     if key not in cache:
         cache[key] = _load_longview_historical_credit_rows(db,store_id=store_id,before_date=before_date,through_time=through_time)
@@ -1072,6 +1077,10 @@ def _load_longview_historical_credit_rows(
                          if period_by_shift_id[shift.id].status == SchedulePeriodStatus.PUBLISHED]
             shift = max(published or lineage, key=lambda row: (
                 period_by_shift_id[row.id].revision_number, row.id))
+        # Select the lineage across all stores before interpreting only the
+        # selected store's attendance. Other stores cannot contribute facts here.
+        if shift.store_id != store_id:
+            continue
         events = events_by_shift.get(shift.id, [])
         cleared_at = period_by_shift_id[shift.id].cleared_at
         if cleared_at is not None and not events:
