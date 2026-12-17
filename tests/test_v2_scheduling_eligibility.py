@@ -355,3 +355,74 @@ def test_edit_eligibility_honors_explicit_permission_denial(scheduling_db):
         with pytest.raises(PermissionError):
             edit_eligibility_period(db,principal=manager,employee_id=employee.id,period_id=period.id,start_date=date(2026,10,29),end_date=None)
         assert period.start_date==date(2026,10,28)
+
+
+def test_leave_and_new_hire_stay_on_board_without_being_assignable(scheduling_db, monkeypatch):
+    from app.services.v2_scheduling_board_service import serialize_week_board
+
+    Session, manager, ids, _ = scheduling_db
+    today = date(2027, 1, 1)
+    last_day = date(2027, 1, 9)
+    first_day = date(2027, 4, 12)
+    stores = (ids['north'], ids['south'])
+    monkeypatch.setattr('app.services.v2_scheduling_lead_duty_service.business_today', lambda db: today)
+
+    with Session() as db:
+        for key in ('alex', 'blair'):
+            upsert_employee_profile(db, principal=manager, employee_id=ids[key], home_store_id=ids['north'],
+                target_weekly_hours=Decimal('0'), target_shifts_per_week=3,
+                approval_weekly_hours=Decimal('60'), allowed_store_ids=stores)
+        # Start from an existing dated period to exercise closing and opening it in one save.
+        leave = change_eligibility(db, principal=manager, employee_id=ids['alex'],
+            action='start', day=today, today=today)
+        change_eligibility(db, principal=manager, employee_id=leave.id,
+            action='end', day=last_day, resume_date=first_day, today=today)
+        # An inactive hire with an old date saved from the training screen can
+        # activate directly, then move the date without creating another period.
+        incoming = db.get(Employee, ids['blair'])
+        incoming.scheduling_active = False
+        incoming.first_schedule_date = date(2027, 5, 1)
+        hire = change_eligibility(db, principal=manager, employee_id=incoming.id,
+            action='start', day=date(2027, 4, 19), today=today)
+        change_eligibility(db, principal=manager, employee_id=hire.id,
+            action='start', day=first_day, today=today)
+        assert len(hire.eligibility_periods) == 1 and hire.first_schedule_date is None
+        assert leave.active and hire.active and eligible_on(leave, last_day)
+
+        def board(week, store):
+            result = serialize_week_board(db, week_start=week, selected_store_ids=(store,),
+                all_authorized_store_ids=stores, permission_flags={})
+            return {row['id']: row for row in result['employees']}
+
+        gap = board(date(2027, 3, 7), ids['north'])
+        for employee in (leave, hire):
+            row = gap[employee.id]
+            assert not row['active']
+            assert all(day['indicators'][0]['label'] == 'Outside scheduling dates' for day in row['days'])
+            assert employee.id not in board(date(2027, 3, 7), ids['south'])
+        assert all(board(date(2027, 4, 11), ids['north'])[e.id]['active'] for e in (leave, hire))
+
+        opening_hours(db, manager, ids['north'], 0)
+        opening_hours(db, manager, ids['north'], 1)
+        period = create_draft_period(db, principal=manager, week_start=date(2027, 4, 11))
+        for employee in (leave, hire):
+            for day, allowed in ((date(2027, 4, 11), False), (first_day, True)):
+                result = evaluate_assignment(db, employee_id=employee.id, store_id=ids['north'],
+                    shift_date=day, start_time=time(8, 45), end_time=time(22), schedule_period_id=period.id)
+                assert result.eligible is allowed
+
+
+def test_leave_return_does_not_conflict_with_existing_shift_on_return(scheduling_db):
+    Session, manager, ids, _ = scheduling_db
+    today = date(2027, 1, 1)
+    first_day = date(2027, 4, 12)
+    with Session() as db:
+        period = create_draft_period(db, principal=manager, week_start=date(2027, 4, 11))
+        opening_hours(db, manager, ids['north'], 1)
+        shift = create_shift(db, principal=manager, schedule_period_id=period.id, expected_version=period.version,
+            values=ShiftInput(store_id=ids['north'], employee_id=ids['alex'], shift_date=first_day,
+                start_time=time(8, 45), end_time=time(22)), allowed_store_ids=(ids['north'], ids['south']))
+        employee = change_eligibility(db, principal=manager, employee_id=ids['alex'],
+            action='end', day=date(2027, 1, 9), resume_date=first_day, today=today)
+        assert db.get(ScheduleShift, shift.shift_id).employee_id == employee.id
+        assert eligible_on(employee, first_day)

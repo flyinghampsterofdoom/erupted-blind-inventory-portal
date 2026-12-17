@@ -1319,6 +1319,7 @@ def employee_allocation_change(
 @router.post('/employees/{employee_id}/eligibility')
 def employee_eligibility(
     employee_id: int, request: Request, action: str = Form(...), eligible_date: str = Form(...),
+    resume_date: Annotated[str, Form()] = '',
     owner_confirmation: Annotated[str, Form()] = '',
     _feature: Principal = Depends(feature_access),
     principal: Principal = Depends(preferences_access), db: Session = Depends(get_db),
@@ -1326,10 +1327,14 @@ def employee_eligibility(
 ):
     path = f'/v2/hr/employees/{employee_id}'
     fields = [('action', action), ('eligible_date', eligible_date)]
+    if resume_date:
+        fields.append(('resume_date', resume_date))
     try:
         review = _profile_owner_review(request, db, principal, fields, owner_confirmation)
         change_eligibility(db, principal=principal, employee_id=employee_id,
-                          action=action, day=date.fromisoformat(eligible_date), owner_review=review)
+                          action=action, day=date.fromisoformat(eligible_date),
+                          resume_date=date.fromisoformat(resume_date) if resume_date else None,
+                          owner_review=review)
         db.commit()
         return _form_back(path, message='Scheduling eligibility saved. Review coverage warnings in the Schedule Board.')
     except OwnerReviewRequired as warning:

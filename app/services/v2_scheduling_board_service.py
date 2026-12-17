@@ -232,8 +232,14 @@ def serialize_week_board(
             continue
         dated_historical_candidate = (past_week and employee.last_effective_date is not None
                                       and employee.last_effective_date >= week_start)
-        current_candidate = eligible_during(employee, week_start, week_start + timedelta(days=6))
-        if not (current_candidate or dated_historical_candidate) and not referenced:
+        has_upcoming_start = any(p.start_date and p.start_date > week_end
+                                 for p in employee.eligibility_periods)
+        # Board membership is separate from eligibility to take a shift.
+        keep_dated_row = not past_week and (
+            has_upcoming_start or (employee.eligibility_periods and employee.active))
+        roster_candidate = (keep_dated_row or dated_historical_candidate
+                            or eligible_during(employee, week_start, week_end))
+        if not roster_candidate and not referenced:
             continue
         if referenced:
             included.append((employee, profile))
@@ -241,8 +247,7 @@ def serialize_week_board(
         if (
             profile is not None and profile.home_store_id in selected_set
         ) or (
-            (current_candidate or dated_historical_candidate)
-            and all_scope
+            roster_candidate and all_scope
             and (profile is None or profile.home_store_id is None)
         ):
             included.append((employee, profile))
@@ -613,6 +618,7 @@ def serialize_week_board(
         preferred_ranges = [row for row in windows if row.employee_id == employee.id and row.kind.value == 'PREFERRED']
         day_cells = []
         for day in days:
+            shift_date = date.fromisoformat(day['date'])
             indicators = [
                 {
                     'kind': row.kind.value,
@@ -621,14 +627,22 @@ def serialize_week_board(
                     'end_time': row.end_time.isoformat(timespec='minutes'),
                     'display': f'{_clock(row.start_time)}–{_clock(row.end_time)}',
                 }
-                for row in windows_by_employee_day.get((employee.id, scheduling_weekday(date.fromisoformat(day['date']))), [])
+                for row in windows_by_employee_day.get((employee.id, scheduling_weekday(shift_date)), [])
             ]
-            indicators.extend(time_off_by_employee_day.get((employee.id, date.fromisoformat(day['date'])), []))
+            indicators.extend(time_off_by_employee_day.get((employee.id, shift_date), []))
+            if not past_week and employee.eligibility_periods and not eligible_on(employee, shift_date):
+                indicators = [{
+                    'kind': 'HARD_UNAVAILABLE',
+                    'label': 'Outside scheduling dates',
+                    'start_time': '00:00',
+                    'end_time': '23:59',
+                    'display': 'All day',
+                }, *(item for item in indicators if item['kind'] == 'TIME_OFF')]
             day_cells.append({
                 **day,
                 'cell_id': f'schedule-cell-{employee.id}-{day["iso"]}',
                 'indicators': indicators,
-                'shifts': [shift_dict(row) for row in shifts_by_employee_day.get((employee.id, date.fromisoformat(day['date'])), [])],
+                'shifts': [shift_dict(row) for row in shifts_by_employee_day.get((employee.id, shift_date), [])],
             })
         home_store_name = store_by_id.get(profile.home_store_id).name if profile and profile.home_store_id in store_by_id else None
         target_shift_count = (

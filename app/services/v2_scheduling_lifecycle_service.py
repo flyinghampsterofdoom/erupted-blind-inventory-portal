@@ -4,7 +4,7 @@ Account activation is intentionally not changed by scheduling lifecycle actions.
 """
 from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import select
-from app.models import Employee, SchedulingEligibilityPeriod, SchedulePeriod, SchedulePeriodStatus, ScheduleShift
+from app.models import Employee, EmployeeTraining, SchedulingEligibilityPeriod, SchedulePeriod, SchedulePeriodStatus, ScheduleShift
 from app.services.v2_scheduling_service import atomic_schedule_change
 
 POST_CUTOFF = 'AFTER_LAST_EFFECTIVE_DATE'  # Preserve existing non-overridable validation identifier.
@@ -172,7 +172,8 @@ def edit_eligibility_period(db, *, principal, employee_id, period_id, start_date
 
 
 @atomic_schedule_change
-def change_eligibility(db, *, principal, employee_id, action, day, today=None, owner_review=None):
+def change_eligibility(db, *, principal, employee_id, action, day, resume_date=None,
+                       today=None, owner_review=None):
     from zoneinfo import ZoneInfo
     from app.v2.audit import V2AuditEvent, write_v2_audit_event
     from app.services.access_control_service import principal_has_permission
@@ -189,16 +190,61 @@ def change_eligibility(db, *, principal, employee_id, action, day, today=None, o
     periods = employee.eligibility_periods
     before = [{'id': p.id, 'start': str(p.start_date) if p.start_date else None,
                'end': str(p.end_date) if p.end_date else None} for p in periods]
-    if action == 'end':
+    retired_training_start = None
+    if resume_date is not None and (action != 'end' or resume_date <= day):
+        raise ValueError('The first day back must be after the last eligible workday.')
+    if action == 'start':
+        # The main profile control creates or updates the open scheduling period.
+        # A closed period remains as history when someone returns from leave.
+        current = next((p for p in periods if p.end_date is None), None)
+        legacy_end = employee.last_effective_date if not periods else None
+        if ((legacy_end is not None and day <= legacy_end) or
+                any(p.end_date is not None and day <= p.end_date for p in periods)):
+            raise ValueError('The first workday must follow the previous period’s last workday.')
+
+        def allows_start(d):
+            return d >= day or (legacy_end is not None and d <= legacy_end) or any(
+                p.end_date is not None and (p.start_date is None or p.start_date <= d) and d <= p.end_date
+                for p in periods)
+
+        conflicts = eligibility_conflicts(db, employee.id, allows_start, today)
+        affected = _review_eligibility_conflicts(db, conflicts, owner_review, today)
+        if current is not None:
+            current.start_date = day
+            current.updated_by_principal_id = principal.id
+            current.updated_at = datetime.now(timezone.utc)
+        else:
+            if legacy_end is not None:
+                periods.append(SchedulingEligibilityPeriod(employee_id=employee.id, start_date=None,
+                    end_date=legacy_end, legacy_unknown_start=True, created_by_principal_id=principal.id))
+            periods.append(SchedulingEligibilityPeriod(employee_id=employee.id, start_date=day,
+                created_by_principal_id=principal.id))
+
+        # A first date previously saved through the training form without any
+        # training or shift transfer must not keep blocking this employee.
+        if (employee.first_schedule_date is not None and employee.replacing_employee_id is None
+                and db.scalar(select(EmployeeTraining.id).where(
+                    EmployeeTraining.employee_id == employee.id).limit(1)) is None):
+            retired_training_start = employee.first_schedule_date.isoformat()
+            employee.first_schedule_date = None
+    elif action == 'end':
         current = next((p for p in periods if (p.start_date is None or p.start_date <= day)
                         and (p.end_date is None or day <= p.end_date)), None)
         if periods and current is None:
             raise ValueError('Choose a final workday within an existing eligibility period.')
         if not periods and not legacy_candidate(employee):
             raise ValueError('This employee has no active scheduling eligibility to end.')
-        allows = lambda d: (within_employment_dates(employee, d) and
-                           (d <= day or any(p is not current and (p.start_date is None or p.start_date <= d)
-                            and (p.end_date is None or d <= p.end_date) for p in periods)))
+        if not periods and not within_employment_dates(employee, day):
+            raise ValueError('Choose a final workday within existing scheduling eligibility.')
+        if resume_date is not None and any(p.start_date and p.start_date > day for p in periods):
+            raise ValueError('A later eligibility period already exists. Edit its dates on the employee profile.')
+
+        def allows(d):
+            return (resume_date is not None and d >= resume_date) or (
+                within_employment_dates(employee, d) and
+                (d <= day or any(p is not current and (p.start_date is None or p.start_date <= d)
+                                 and (p.end_date is None or d <= p.end_date) for p in periods)))
+
         conflicts = eligibility_conflicts(db, employee.id, allows, today)
         affected = _review_eligibility_conflicts(db, conflicts, owner_review, today)
         if current:
@@ -208,6 +254,11 @@ def change_eligibility(db, *, principal, employee_id, action, day, today=None, o
         else:
             periods.append(SchedulingEligibilityPeriod(employee_id=employee.id, start_date=None,
                 end_date=day, legacy_unknown_start=True, created_by_principal_id=principal.id))
+        if resume_date is not None:
+            # Close the original period before inserting into the exclusion constraint.
+            db.flush()
+            periods.append(SchedulingEligibilityPeriod(employee_id=employee.id, start_date=resume_date,
+                created_by_principal_id=principal.id))
     elif action == 'reactivate':
         if any(p.end_date is None or p.end_date >= day for p in periods):
             raise ValueError('End the existing eligibility period first. Periods cannot overlap.')
@@ -237,5 +288,7 @@ def change_eligibility(db, *, principal, employee_id, action, day, today=None, o
     write_v2_audit_event(db, event=V2AuditEvent(actor_principal_id=principal.id,
         action='SCHEDULING_ELIGIBILITY_CHANGED', domain='SCHEDULING', entity_type='employee',
         entity_id=employee.id, timestamp=datetime.now(timezone.utc), before={'periods': before},
-        after={'periods': after}, metadata={'action': action, 'date': day.isoformat()}), ip=None)
+        after={'periods': after}, metadata={'action': action, 'date': day.isoformat(),
+            **({'resume_date': resume_date.isoformat()} if resume_date is not None else {}),
+            **({'retired_training_start': retired_training_start} if retired_training_start else {})}), ip=None)
     return employee
